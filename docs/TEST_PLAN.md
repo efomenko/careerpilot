@@ -746,8 +746,10 @@ and must not be marked passed until executed.
   signature, and size are independently checked. Test the configurable
   initial 10 MB limit and boundary values.
 - Verify temporary uploads are outside the public web directory and use
-  server-generated safe filenames. Confirm original-file deletion after
-  successful processing and no later than 24 hours after upload.
+  server-generated safe filenames. For CV-009, verify request-scoped cleanup
+  after successful processing and request failures. Do not expect cleanup
+  after abrupt process termination or a 24-hour deletion guarantee; durable
+  expiry cleanup is covered by CV-016.
 - Verify CV content cannot trigger tool execution, including prompt-injection-
   like instructions. Confirm logs exclude CV contents, personal data, API
   keys, and full sensitive prompts, and client-visible errors are sanitized.
@@ -760,8 +762,8 @@ and must not be marked passed until executed.
   evaluation is limited to synthetic/anonymized content; real extraction
   evaluation uses the OpenAI paid API only after applicable terms are
   reviewed.
-- Verify the original CV is deleted after successful processing and no later
-  than 24 hours after upload. Test deletion failure according to the
+- CV-016: Verify the original CV is deleted after successful processing and no
+  later than 24 hours after upload. Test deletion failure according to the
   operational policy once specified.
 - Verify source excerpts display safely as text, are not editable, respect
   the 500-character limit, and can be permanently deleted without changing

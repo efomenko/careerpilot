@@ -925,6 +925,12 @@ the approved fields `id`, `fileName`, `mimeType`, `language`, `uploadedAt`,
 contract and internal processing-attempt details remain implementation-level
 details.
 
+Source-document language is `en`, `ru`, or `und` (undetermined). Existing
+`en` and `ru` records remain valid. `und` is used when meaningful linguistic
+text is present but its language cannot be reliably determined. A confidently
+detected unsupported language is rejected by the extraction endpoint.
+Provenance language remains restricted to `en` or `ru`.
+
 Decision actions are `add`, `merge`, and `skip`. Duplicate suggestions
 identify a target record ID, similarity signals, and match level `possible`
 or `strong`. Detection is deterministic, explainable, advisory, and

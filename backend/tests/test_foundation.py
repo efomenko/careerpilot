@@ -22,17 +22,6 @@ def test_health(client):
     assert response.json() == {"status": "ok"}
 
 
-def test_upload_placeholder_does_not_store_or_process_content(client, tmp_path):
-    response = client.post(
-        "/api/imports",
-        files={"file": ("fictional.pdf", b"synthetic CV content", "application/pdf")},
-    )
-    assert response.status_code == 501
-    assert response.json() == {"detail": "CV import is not implemented."}
-    assert not (tmp_path / "private").exists()
-    assert client.app.openapi()["paths"]["/api/imports"]["post"]["responses"]["501"]
-
-
 @pytest.mark.parametrize("value", ["", "relative/private"])
 def test_invalid_relative_or_empty_configuration_is_sanitized(monkeypatch, value):
     monkeypatch.setenv("CAREERPILOT_TEMP_DIR", value)

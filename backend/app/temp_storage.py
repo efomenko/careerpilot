@@ -48,6 +48,21 @@ class TemporaryStorage:
         return name
 
     def delete(self, name: str) -> None:
+        self._validate_name(name)
+        try:
+            (self._directory / name).unlink()
+        except OSError:
+            raise TemporaryStorageError("Temporary data could not be deleted.") from None
+        self._owned.remove(name)
+
+    def read(self, name: str) -> bytes:
+        self._validate_name(name)
+        try:
+            return (self._directory / name).read_bytes()
+        except OSError:
+            raise TemporaryStorageError("Temporary data could not be read.") from None
+
+    def _validate_name(self, name: str) -> None:
         if (
             not isinstance(name, str)
             or re.fullmatch(r"[0-9a-f]{64}\.tmp", name) is None
@@ -55,8 +70,3 @@ class TemporaryStorage:
         ):
             raise TemporaryStorageError("Invalid temporary file identifier.")
         self._check_directory()
-        try:
-            (self._directory / name).unlink()
-        except OSError:
-            raise TemporaryStorageError("Temporary data could not be deleted.") from None
-        self._owned.remove(name)

@@ -107,7 +107,7 @@ function source(value, path, errors) {
   if (!object(value, path, sourceFields, errors)) return;
   const field = (name) => path === "record" ? name : `${path}.${name}`;
   for (const name of ["id", "fileName", "mimeType", "status"]) text(value[name], field(name), errors);
-  choice(value.language, ["en", "ru"], field("language"), errors);
+  choice(value.language, ["en", "ru", "und"], field("language"), errors);
   for (const name of ["uploadedAt", "deleteBy"]) timestamp(value[name], field(name), errors);
   if (isUtcTimestamp(value.uploadedAt) && isUtcTimestamp(value.deleteBy)) {
     const elapsed = Date.parse(value.deleteBy) - Date.parse(value.uploadedAt);

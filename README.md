@@ -85,10 +85,9 @@ Both `index.html` and `validation-demo.html` load JavaScript ES modules. Serve
 the pages over HTTP rather than opening the HTML files directly from the
 filesystem.
 
-### Local backend foundation
+### Local backend
 
-The backend is a separate, local-only FastAPI foundation; it does not yet
-upload or process CVs. Use Python 3.11 or later:
+The backend is a separate, local-only FastAPI service. Use Python 3.11 or later:
 
 ```powershell
 py -m venv .venv
@@ -107,22 +106,62 @@ $env:CAREERPILOT_TEMP_DIR = Join-Path $env:TEMP "careerpilot"
 ```
 
 Restart the backend after changing configuration. `GET /health` returns
-HTTP 200 with `{"status":"ok"}`. `POST /api/imports` returns HTTP 501 with
-`{"detail":"CV import is not implemented."}`; it does not parse or store
-request contents. The temporary-storage utility is not connected to this
-route. It provides explicit cleanup of files created by the same utility
-instance, not durable cleanup or a 24-hour deletion guarantee.
+HTTP 200 with `{"status":"ok"}`.
+
+`POST /api/imports` accepts multipart form data containing exactly one `file`
+part: a PDF (`application/pdf`) or DOCX
+(`application/vnd.openxmlformats-officedocument.wordprocessingml.document`).
+The file limit is 10 MiB (10,485,760 actual bytes), independent of
+`Content-Length`; multipart framing is additionally limited to 64 KiB.
+The response is `{"text":"...","language":"en"}`. Language is `en`, `ru`,
+or `und` when linguistic text is present but detection is uncertain.
+Confidently detected unsupported languages are rejected. Text is not
+translated. Detection requires at least 50 letters and a detector probability
+of at least 0.90; otherwise it returns `und`. OCR is not provided.
+PDFs with selectable text and images are accepted, but only selectable text is
+returned. Text in images, including image-only pages within an otherwise
+text-bearing PDF, is omitted; the response does not include a per-page warning.
+
+Errors use `{"error":{"code":"...","message":"..."}}`:
+
+| HTTP | Code | Meaning |
+|---|---|---|
+| 400 | `invalid_request` | Missing, multiple, incomplete, or invalid multipart file |
+| 413 | `file_too_large` | File or multipart framing exceeds its limit |
+| 415 | `unsupported_format` | Extension is not PDF or DOCX |
+| 415 | `file_mismatch` | Extension, declared media type, and signature do not agree |
+| 422 | `malformed_document` | PDF or Word package cannot be safely parsed |
+| 422 | `password_protected` | Encrypted PDF or encrypted/legacy Office file |
+| 422 | `empty_document` | No extractable linguistic text |
+| 422 | `scanned_pdf` | Image-only PDF; OCR is unavailable |
+| 422 | `unsupported_language` | Confidently detected language is not English or Russian |
+| 422 | `document_too_complex` | The document exceeds bounded parser or expansion limits |
+
+Unexpected or temporary-storage failures return HTTP 500 with a sanitized
+`{"detail":"Internal server error."}`. The service uses generated temporary
+filenames and attempts request-scoped cleanup on success and failure. A
+cleanup failure returns an error, not success, and the file may remain.
+Abrupt process termination can bypass request cleanup. Durable expiry cleanup
+and a 24-hour deletion guarantee are not implemented here; they belong to
+CV-016.
+
+DOCX archives are preflight-decompressed with a 50 MiB total expanded-byte
+budget and integrity checks before the document parser is invoked. PDF
+processing uses pypdf decompression limits of 4 MiB per stream and 32 MiB
+aggregate decoded data, plus document/page structure limits. These limits
+bound document expansion but do not replace process-level CPU or memory
+isolation for a publicly hosted service.
 
 Run backend tests from the project root:
 
 ```powershell
-.\.venv\Scripts\python -m pytest backend\tests
+.\.venv\Scripts\python -m pytest backend\tests -W error
 ```
 
 Run existing frontend tests with `npm test`. The backend is intended for
 local development only; it has no authentication or public deployment
-protections. Do not expose it to a network or use real CVs with this
-foundation. The startup command disables access logging so request URLs are
+protections. Do not expose it to a network; use synthetic or anonymized CVs
+during development. The startup command disables access logging so request URLs are
 not recorded by Uvicorn.
 
 ## Project Structure

@@ -66,7 +66,10 @@ test("session statuses, categories, fixed expiry and timestamp ordering", () => 
 });
 
 test("source document validates languages and 24-hour deletion deadline", () => {
-  for (const language of ["en", "ru"]) assert.equal(validateSourceDocument(document({ language })).valid, true);
+  for (const language of ["en", "ru", "und"]) {
+    assert.equal(validateSourceDocument(document({ language })).valid, true);
+    assert.equal(validateImportSession(session({ sourceDocument: document({ language }) })).valid, true);
+  }
   invalid(validateSourceDocument, document({ language: "fr" }), "language");
   invalid(validateSourceDocument, document({ uploadedAt: "2025-02-29T14:30:00.000Z" }), "uploadedAt");
   invalid(validateSourceDocument, document({ deleteBy: "2025-04-21T14:30:00.001Z" }), "deleteBy");
