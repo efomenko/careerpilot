@@ -8,6 +8,7 @@ const sessionFields = ["id", "status", "sourceDocument", "createdAt", "expiresAt
 const sourceFields = ["id", "fileName", "mimeType", "language", "uploadedAt", "deleteBy", "status"];
 const candidateFields = ["id", "category", "originalData", "reviewedData", "fieldProvenance",
   "validation", "reviewStatus", "possibleDuplicates"];
+const optionalCandidateFields = ["dismissedDuplicateTargetIds"];
 const sevenDays = 7 * 24 * 60 * 60 * 1000;
 const oneDay = 24 * 60 * 60 * 1000;
 const inspectionErrors = new WeakSet();
@@ -69,13 +70,13 @@ function error(errors, path, message) {
   errors.push({ field: path, message });
 }
 
-function object(value, path, fields, errors) {
+function object(value, path, fields, errors, optionalFields = []) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     error(errors, path, "Must be an object.");
     return false;
   }
   for (const key of Object.keys(value)) {
-    if (!fields.includes(key)) error(errors, `${path}.${key}`.replace(/^record\./, ""), "Unknown field.");
+    if (![...fields, ...optionalFields].includes(key)) error(errors, `${path}.${key}`.replace(/^record\./, ""), "Unknown field.");
   }
   for (const field of fields) {
     if (!Object.hasOwn(value, field)) error(errors, `${path}.${field}`.replace(/^record\./, ""), "This field is required.");
@@ -132,7 +133,7 @@ function duplicate(value, path, errors) {
 }
 
 function candidate(value, path, errors) {
-  if (!object(value, path, candidateFields, errors)) return;
+  if (!object(value, path, candidateFields, errors, optionalCandidateFields)) return;
   const field = (name) => path === "record" ? name : `${path}.${name}`;
   text(value.id, field("id"), errors);
   choice(value.category, categories, field("category"), errors);
@@ -171,6 +172,13 @@ function candidate(value, path, errors) {
     }
   }
   array(value.possibleDuplicates, field("possibleDuplicates"), errors, duplicate);
+  if (Object.hasOwn(value, "dismissedDuplicateTargetIds")) {
+    array(value.dismissedDuplicateTargetIds, field("dismissedDuplicateTargetIds"), errors, text);
+    if (Array.isArray(value.dismissedDuplicateTargetIds)
+      && new Set(value.dismissedDuplicateTargetIds).size !== value.dismissedDuplicateTargetIds.length) {
+      error(errors, field("dismissedDuplicateTargetIds"), "Target IDs must be unique.");
+    }
+  }
 }
 
 function decision(value, path, errors) {

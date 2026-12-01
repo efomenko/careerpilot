@@ -10,8 +10,42 @@ const commitAt = "2025-04-20T15:00:00.000Z";
 const expiry = "2025-04-27T14:30:00.000Z";
 const valid = { status: "valid", errors: [], warnings: [] };
 const locks = { request: (name, options, callback) => callback() };
+const candidateDefaults = {
+  profile: { fullName: "Candidate", headline: "", summary: "", skills: [] },
+  employment: {
+    employer: "Employer", roleTitle: "Role", startDate: { value: "2020", precision: "year" },
+    endDate: null, isCurrent: true, responsibilities: []
+  },
+  education: {
+    institution: "School", qualification: "Degree", fieldOfStudy: "",
+    startDate: null, endDate: null, isCurrent: false
+  },
+  certification: {
+    name: "Certificate", issuer: "Issuer", issuedDate: null, expirationDate: null,
+    credentialId: "", credentialUrl: ""
+  },
+  skill: { value: "Skill" },
+  achievement: {
+    title: "Achievement", context: "", contribution: "Contribution",
+    actions: [], outcome: "", potentialImpact: "", metrics: []
+  }
+};
+
 function candidate(id, category, reviewedData, fieldProvenance = {}) {
-  return { id, category, originalData: {}, reviewedData, fieldProvenance, validation: valid,
+  const data = { ...candidateDefaults[category], ...reviewedData };
+  const generatedProvenance = Object.fromEntries(Object.entries(data)
+    .filter(([, value]) => value !== null && value !== undefined
+      && (typeof value !== "string" || value.trim() !== "")
+      && (!Array.isArray(value) || value.length > 0))
+    .filter(([fieldPath]) => !Object.hasOwn(fieldProvenance, fieldPath))
+    .map(([fieldPath, extractedValue]) => [fieldPath, [{
+      ...provenanceItem(extractedValue),
+      id: `${id}-${fieldPath}`,
+      fieldPath,
+      extractedValue
+    }]]));
+  return { id, category, originalData: {}, reviewedData: data,
+    fieldProvenance: { ...fieldProvenance, ...generatedProvenance }, validation: valid,
     reviewStatus: "pending", possibleDuplicates: [] };
 }
 function session() {
@@ -37,7 +71,11 @@ async function review(state, candidates, decisions) {
   await state.addImportCandidates("session", candidates, start);
   await state.transitionImportSession("session", "ready_for_review", start);
   await state.transitionImportSession("session", "review_in_progress", start);
-  for (const decision of decisions) await state.decideImportCandidate("session", decision, start);
+  for (const decision of decisions) {
+    const item = state.getImportSession("session").candidates.find((candidate) => candidate.id === decision.candidateId);
+    const options = item.validation.status === "warning" ? { acknowledgeWarnings: true } : undefined;
+    await state.decideImportCandidate("session", decision, start, options);
+  }
 }
 function commit(persistence, options = {}) {
   const revisions = persistence.getRevisions();
@@ -48,12 +86,12 @@ function commit(persistence, options = {}) {
   }, { createId: options.createId ?? (() => `new-${++n}`), now: () => options.now ?? commitAt });
 }
 
-test("imports a mixed batch once, resolves explicit Employment and preserves provenance", async () => {
+test("imports a mixed batch once, preserves provenance, and does not infer Employment relations", async () => {
   const context = setup();
   const state = context.persistence.state;
   const inputs = [
     candidate("skill", "skill", { value: " JS " }, { value: [{ ...provenanceItem(), fieldPath: "value" }] }),
-    candidate("achievement", "achievement", { title: "Result", contribution: "Built", employmentId: "employment" }),
+    candidate("achievement", "achievement", { title: "Result", contribution: "Built" }),
     candidate("employment", "employment", { employer: "Firm", roleTitle: "Engineer", startDate: null, endDate: null, isCurrent: false, responsibilities: [] }),
     candidate("profile", "profile", { fullName: "Name", headline: "", summary: "", skills: [] }),
     candidate("education", "education", { institution: "School", qualification: "Degree", startDate: null, endDate: null }),
@@ -70,8 +108,8 @@ test("imports a mixed batch once, resolves explicit Employment and preserves pro
   assert.deepEqual(context.persistence.getRevisions(), { snapshotRevision: before.snapshotRevision + 1, careerRevision: before.careerRevision + 1 });
   const snapshot = state.getSnapshot();
   assert.equal(snapshot.profile.skills[0], " JS ");
-  assert.equal(snapshot.profile.provenance[0].fieldPath, "skills");
-  assert.equal(snapshot.achievementRecords[0].employmentId, snapshot.employmentRecords[0].id);
+  assert.ok(snapshot.profile.provenance.some((item) => item.fieldPath === "skills"));
+  assert.equal(snapshot.achievementRecords[0].employmentId, null);
   assert.equal(snapshot.achievementRecords[0].verificationStatus, "unverified");
   assert.equal(snapshot.educationRecords.length, 1);
   assert.equal(snapshot.certificationRecords.length, 1);
@@ -196,6 +234,23 @@ test("invalid mappings, collisions, expiry, stale revisions and failed saves rol
     const context = setup();
     const value = scenario === "invalid" ? { value: "" } : { fullName: "Name", headline: "", summary: "", skills: [] };
     const category = scenario === "invalid" ? "skill" : "profile";
+    if (scenario === "invalid") {
+      const state = context.persistence.state;
+      await state.createImportSession(session());
+      await state.addImportCandidates("session", [candidate("c", category, value)], start);
+      await state.transitionImportSession("session", "ready_for_review", start);
+      await state.transitionImportSession("session", "review_in_progress", start);
+      const before = state.getSnapshot();
+      const bytes = context.bytes();
+      assert.equal(state.getImportSession("session").candidates[0].validation.status, "invalid");
+      await assert.rejects(
+        state.decideImportCandidate("session", { candidateId: "c", action: "add" }, start),
+        /invalid/
+      );
+      assert.deepEqual(state.getSnapshot(), before);
+      assert.equal(context.bytes(), bytes);
+      continue;
+    }
     if (scenario === "collision") await context.persistence.state.createProfile({ fullName: "Other", headline: "", summary: "", skills: [] }, { id: "collision", createdAt: start });
     await review(context.persistence.state, [candidate("c", category, value)], [{ candidateId: "c", action: "add" }]);
     const before = context.persistence.state.getSnapshot();
@@ -486,19 +541,65 @@ test("competing imports serialize under the shared lock and commit only once", a
   assert.equal(second.state.getProfile(), null);
 });
 
-test("relationship and skill mapping failures preserve the complete snapshot", async () => {
-  for (const kind of ["missing-employment", "wrong-category", "skill-no-profile", "skill-existing-missing", "provenance", "generated-collision"]) {
+test("achievement candidates cannot invent Employment relationships", async () => {
+  const context = setup();
+  const state = context.persistence.state;
+  await state.createImportSession(session());
+  await state.addImportCandidates("session", [
+    candidate("achievement", "achievement", {
+      title: "Result", contribution: "Built", employmentId: "employment"
+    })
+  ], start);
+  await state.transitionImportSession("session", "ready_for_review", start);
+  await state.transitionImportSession("session", "review_in_progress", start);
+  const before = state.getSnapshot();
+
+  assert.ok(state.getImportSession("session").candidates[0].validation.errors
+    .some((finding) => finding.code === "unknown_field"));
+  await assert.rejects(
+    state.decideImportCandidate("session", { candidateId: "achievement", action: "add" }, start),
+    /invalid/
+  );
+  assert.deepEqual(state.getSnapshot(), before);
+});
+
+test("unsupported candidate provenance paths cannot be approved", async () => {
+  const context = setup();
+  const state = context.persistence.state;
+  await state.createImportSession(session());
+  await state.addImportCandidates("session", [
+    candidate("skill", "skill", { value: "JS" }, {
+      unknown: [{ ...provenanceItem(), fieldPath: "unknown" }]
+    })
+  ], start);
+  await state.transitionImportSession("session", "ready_for_review", start);
+  await state.transitionImportSession("session", "review_in_progress", start);
+  const before = state.getSnapshot();
+  const bytes = context.bytes();
+
+  assert.ok(state.getImportSession("session").candidates[0].validation.errors
+    .some((finding) => finding.code === "invalid_field_path"));
+  await assert.rejects(
+    state.decideImportCandidate("session", { candidateId: "skill", action: "add" }, start),
+    /invalid/
+  );
+  assert.deepEqual(state.getSnapshot(), before);
+  assert.equal(context.bytes(), bytes);
+});
+
+test("skill mapping failures preserve the complete snapshot", async () => {
+  for (const kind of ["wrong-category", "skill-no-profile", "skill-existing-missing", "generated-collision"]) {
     const context = setup();
     const state = context.persistence.state;
-    if (kind === "skill-existing-missing" || kind === "provenance") {
+    if (kind === "skill-existing-missing") {
       await state.createProfile({ fullName: "Existing", headline: "", summary: "", skills: [] },
         { id: "profile", createdAt: start });
     }
     let candidates;
     let decisions;
-    if (kind === "missing-employment" || kind === "wrong-category") {
-      candidates = [candidate("achievement", "achievement", { title: "Result", contribution: "Built", employmentId: "other" })];
-      if (kind === "wrong-category") candidates.push(candidate("other", "skill", { value: "JS" }));
+    if (kind === "wrong-category") {
+      candidates = [candidate("achievement", "achievement", { title: "Result", contribution: "Built" })];
+      candidates.push(candidate("other", "skill", { value: "JS" }));
       decisions = candidates.map((item) => ({ candidateId: item.id, action: "add" }));
     } else if (kind === "generated-collision") {
       candidates = [
@@ -507,8 +608,7 @@ test("relationship and skill mapping failures preserve the complete snapshot", a
       ];
       decisions = candidates.map((item) => ({ candidateId: item.id, action: "add" }));
     } else {
-      const source = kind === "provenance" ? { unknown: [{ ...provenanceItem(), fieldPath: "unknown" }] } : {};
-      candidates = [candidate("skill", "skill", { value: "JS" }, source)];
+      candidates = [candidate("skill", "skill", { value: "JS" })];
       decisions = [kind === "skill-existing-missing"
         ? { candidateId: "skill", action: "merge", targetRecordId: "profile", fieldChoices: { skills: "existing" } }
         : { candidateId: "skill", action: "add" }];

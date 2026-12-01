@@ -453,12 +453,18 @@ def _candidate_findings(
     if category == "certification":
         credential_url = data.get("credentialUrl")
         if isinstance(credential_url, str) and credential_url:
-            parsed_url = urlsplit(credential_url)
-            if (
-                any(character.isspace() for character in credential_url)
-                or parsed_url.scheme.lower() not in {"http", "https"}
-                or not parsed_url.hostname
-            ):
+            try:
+                parsed_url = urlsplit(credential_url)
+                port = parsed_url.port
+                valid_url = (
+                    not any(character.isspace() for character in credential_url)
+                    and parsed_url.scheme.lower() in {"http", "https"}
+                    and bool(parsed_url.hostname)
+                    and (port is None or 0 <= port <= 65535)
+                )
+            except ValueError:
+                valid_url = False
+            if not valid_url:
                 errors.append(
                     _finding(
                         "invalid_credential_url",

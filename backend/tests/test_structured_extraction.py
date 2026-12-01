@@ -2,6 +2,7 @@ import asyncio
 import itertools
 import json
 import logging
+from pathlib import Path
 
 import pytest
 
@@ -15,11 +16,17 @@ from backend.app.llm_adapter import (
 )
 from backend.app.structured_extraction import (
     StructuredExtractionError,
+    _candidate_findings,
     extract_candidates,
 )
 
 SOURCE = "Synthetic CV text: Ada Example, Engineer, Rust, and Example Corp."
 TIMESTAMP = "2026-01-02T03:04:05.678Z"
+PARITY_CASES = json.loads(
+    (Path(__file__).parents[2] / "tests" / "candidate-validation-parity.json").read_text(
+        encoding="utf-8"
+    )
+)
 
 
 class MockGenerator:
@@ -69,6 +76,13 @@ def run_extraction(generator, **overrides):
     }
     options.update(overrides)
     return asyncio.run(extract_candidates(**options))
+
+
+@pytest.mark.parametrize("case", PARITY_CASES, ids=lambda case: case["category"])
+def test_candidate_findings_match_shared_frontend_contract(case):
+    assert _candidate_findings(
+        case["category"], case["data"], set(case["sourcePaths"])
+    ) == case["expected"]
 
 
 @pytest.mark.parametrize(

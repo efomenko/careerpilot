@@ -137,6 +137,18 @@ test("validates nested findings, duplicates, provenance and error paths", () => 
   invalid(validateImportSession, session({ candidates: [candidate({ fieldProvenance: { roleTitle: [{ ...provenanceItem(), page: 0 }] } })] }), "candidates[0].fieldProvenance.roleTitle[0].page");
 });
 
+test("supports backward-compatible duplicate-dismissal state", () => {
+  assert.equal(validateImportCandidate(candidate()).valid, true);
+  const dismissed = candidate({ dismissedDuplicateTargetIds: ["target-a", "target-b"] });
+  assert.deepEqual(createImportCandidate(dismissed), dismissed);
+  invalid(validateImportCandidate, candidate({
+    dismissedDuplicateTargetIds: ["target-a", "target-a"]
+  }), "dismissedDuplicateTargetIds");
+  invalid(validateImportCandidate, candidate({
+    dismissedDuplicateTargetIds: [""]
+  }), "dismissedDuplicateTargetIds[0]");
+});
+
 test("session nested decisions and attempts use documented minimal shapes", () => {
   for (const action of ["add", "skip"]) {
     assert.equal(validateImportSession(session({ reviewDecisions: [{ candidateId: "candidate", action }] })).valid, true);

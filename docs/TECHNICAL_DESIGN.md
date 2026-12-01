@@ -64,7 +64,7 @@ Job modules; it is not an exhaustive listing of every repository file.
 | Application logic | Vanilla JavaScript |
 | Navigation | Client-side view switching |
 | Initial routing | URL hash, if retained from the shell implementation |
-| Persistence | Browser `localStorage` with a version-4 JSON envelope; supported historical data is migrated on load |
+| Persistence | Browser `localStorage` with a version-7 JSON envelope; supported historical data is migrated on load |
 | Data interchange | Versioned JSON |
 | Testing | Node.js built-in test runner (`npm test`) for automated tests; browser checks for UI behavior |
 | AI | Current app has no provider integration; CV Import target uses a provider-independent adapter with OpenAI for initial real extraction evaluation |
@@ -73,7 +73,7 @@ No frontend framework or build system is required for the initial static applica
 
 This table records the current implementation baseline. The approved CV
 Import target adds the backend processing boundary described in Section 16;
-that workflow is not part of the current v4 persistence implementation.
+that workflow is not part of the current v7 persistence implementation.
 
 ## 5. Application Layers
 
@@ -145,14 +145,14 @@ Responsibilities:
 - Version stored data where appropriate.
 - Report failures without silently discarding data.
 
-The current implementation uses browser `localStorage` and one version-4 JSON
+The current implementation uses browser `localStorage` and one version-7 JSON
 envelope. Persistence remains separate from the model and state contracts.
 Storage limitations and failures must be explained to users.
 
 ## 6. Career Data Model
 
 The Career Profile and Employment History examples below describe the original
-CP-010 contract. Current v4 snapshots add provenance arrays and use structured
+CP-010 contract. Current v7 snapshots add provenance arrays and use structured
 Employment dates, as described in Sections 10 and 16.1.
 All listed properties are required. Empty values are allowed only where shown.
 The model helpers in `src/js/career-model.js` validate these records without
@@ -512,12 +512,12 @@ Validation errors should explain what needs to be corrected. Avoid silently coer
 
 ## 10. Persistence and Data Recovery
 
-The current implementation uses browser `localStorage` with one version-4 JSON
+The current implementation uses browser `localStorage` with one version-7 JSON
 envelope:
 
 ```js
 {
-  version: 4,
+  version: 7,
   profile: null,
   employmentRecords: [],
   achievementRecords: [],
@@ -530,20 +530,19 @@ envelope:
   import: {
     sessions: [],
     completedBatches: [],
-    importReports: []
+    importReports: [],
+    approvalReceipts: []
   }
 }
 ```
 
-Valid version-1 envelopes containing `profile`, `employmentRecords`, and
-`achievementRecords` migrate through versions 2 and 3 to version 4. The v1-to-v2
-step adds empty `jobs`, `requirements`, and `achievementMappings`
-collections; the v2-to-v3 step adds `legacyRequirements` and classifies
-Requirements. Version-2 envelopes migrate through v3 to v4; version-3
-envelopes migrate directly to v4. The v3-to-v4 step converts exact Employment
-date strings to `{ value, precision: "day" }`, preserves null dates, adds
-missing Profile, Employment, and Achievement provenance arrays, and initializes
-the new collections empty.
+Valid historical envelopes continue through the existing migrations for
+Requirements, structured Employment dates, provenance, Education,
+Certifications, import sessions, and approval receipts. Version-6 snapshots
+load with their revisions and receipts intact and are marked for migration;
+the next successful write uses version 7. The optional
+`dismissedDuplicateTargetIds` candidate field remains backward-compatible with
+older import sessions that do not contain it.
 
 The complete snapshot is restored and validated before application rendering.
 Each changed state mutation attempts to save the complete state; no-op
@@ -783,8 +782,8 @@ remains open.
 ### 16.1 Current implementation baseline
 
 The current browser application uses vanilla JavaScript ES modules. Its
-version-4 `localStorage` snapshot contains the fields listed in Section 10.
-The storage adapter migrates supported v1, v2, and v3 snapshots to v4 and
+version-7 `localStorage` snapshot contains the fields listed in Section 10.
+The storage adapter migrates supported historical snapshots through v7 and
 does not write during load or migration.
 
 Current Employment dates use structured year, month, or day precision.
@@ -881,8 +880,9 @@ empty array.
 Skills are an import candidate category. Existing Profile `skills` remains a
 string array; no standalone Skill record or collection is approved. A user
 decision is required before an accepted skill value is added to Profile.
-Normalization, case/whitespace equivalence, and duplicate presentation rules
-are unresolved technical details.
+Persisted skill text is never normalized automatically. CV-012 defines
+transient comparison-key equivalence and advisory duplicate suggestions in
+section 16.11; any accepted change remains an explicit import decision.
 
 ### 16.4 Import session and candidate lifecycle
 
@@ -948,9 +948,9 @@ explicit per-field conflict choices. A changed or deleted merge target
 requires renewed review. A completed session has no pending importable
 decisions.
 
-Processing-attempt details and any additional decision or association object
+Processing-attempt details and additional decision or association object
 fields remain implementation details to be finalized without changing the
-approved session fields, candidate fields, states, and behaviors above.
+approved session fields, states, and behaviors above.
 
 For the standalone CV-005 models, constructors take complete records and do
 not generate IDs, timestamps, or defaults. Candidate `originalData` and
@@ -961,10 +961,11 @@ each field path to an array of CV-004 provenance records with the same
 is `{ code, message }` with non-blank strings. Findings determine the status:
 any errors mean `invalid`; warnings without errors mean `warning`; no findings
 mean `valid`. Codes are supplied by callers; their
-catalog and stability across revalidations remain to be defined and enforced
-by the validation workflow.
+category-validation codes are stable across revalidations.
 Duplicate suggestions are `{ targetRecordId, similaritySignals, matchLevel }`,
-with one or more non-blank string signals. Add and skip decisions are
+with one or more non-blank string signals. Candidates may also store
+`dismissedDuplicateTargetIds`, an optional list of dismissed existing target
+IDs. Add and skip decisions are
 `{ candidateId, action }`. Merge decisions are
 `{ candidateId, action: "merge", targetRecordId, fieldChoices }`, with a
 non-blank target ID and a `fieldChoices` object mapping non-blank field paths
@@ -992,13 +993,13 @@ after expiry. Retry is the only transition from `failed` to `processing` and
 appends a supplied attempt without replacing candidates. Completion remains
 reserved for a later import transaction.
 
-Edits supply a fresh validation result, reset the candidate decision, and mark
-changed supported provenance as `needs_review`. State resolves provenance
+Reviewed-data edits are locally revalidated, reset the candidate decision, and
+mark changed supported provenance as `needs_review`. State resolves provenance
 paths as dot-separated object properties; paths it cannot resolve structurally
 are rejected rather than silently ignored. Warning candidates require an
 explicit acknowledgement argument at the time of an add or merge decision;
-the acknowledgement is not stored separately. State validates the provided
-result but does not independently compute findings or verify merge conflicts.
+the acknowledgement is not stored separately. Suggestion refresh and
+dismissal preserve validation, review decisions, and approval receipts.
 Session mutations use the existing persistence callback and save-outcome
 tracking. Snapshot collections remain opaque on load; individual sessions are
 validated when accessed or changed.
@@ -1169,18 +1170,18 @@ negative zero in supported legacy Requirements remains readable but
 write-protected; unsafe integer tokens and unrepresentable historical dates
 are protected without overwriting the original value.
 
-Version 6 is the current schema. Version 5 introduced `snapshotRevision` and
-`careerRevision`; v6 adds `import.approvalReceipts` without changing those
-counters or the three existing opaque import collections. The v5 envelope is
-validated as v5 before migration; valid v1-v4 data first migrates to v4.
-All v1-v5 snapshots acquire an empty receipt array in memory. Loading never
-writes, and old approvals do not acquire receipts or become newly approved.
-The first coordinated write of an older snapshot, including a no-op, writes
-the complete v6 envelope and advances `snapshotRevision` once. The existing
-career revision remains unchanged unless the operation changes career data.
-Failed or uncoordinated migration writes leave storage and active state intact.
+Version 7 is the current schema. Version 5 introduced `snapshotRevision` and
+`careerRevision`; v6 added `import.approvalReceipts`; v7 adds the optional
+`dismissedDuplicateTargetIds` field to import candidates without changing
+those counters or receipt contents. Version-6 snapshots load with revisions,
+receipts, and candidate data intact; candidates without dismissal state remain
+valid. Loading never writes. Earlier approvals do not acquire receipts or
+become newly approved. A successful coordinated mutation writes the complete
+v7 envelope and advances `snapshotRevision` once. The existing career revision
+remains unchanged unless the operation changes career data. Failed or
+uncoordinated writes leave storage and active state intact.
 
-The v6 receipt is a strict JSON object with `sessionId`, `candidateId`,
+The approval receipt is a strict JSON object with `sessionId`, `candidateId`,
 `reviewed`, `decision`, `acknowledgedWarnings`, `careerRevision`, `approvedAt`,
 `expiresAt`, and `target`. `reviewed` contains exactly `category`, `reviewedData`,
 `validation`, and `fieldProvenance`; it excludes `originalData` and
@@ -1203,7 +1204,8 @@ Historical completed batches and reports remain opaque on v5 migration.
 ### 16.7 Atomic import transaction, revisions, and idempotency
 
 CV-018 uses two persisted, non-negative safe-integer counters, introduced
-in the version-5 envelope and retained in v6: `snapshotRevision` and `careerRevision`.
+in the version-5 envelope and retained through v7: `snapshotRevision` and
+`careerRevision`.
 Migration from versions 1 through 4 initializes both to zero without dropping
 existing data. Each successful snapshot write advances `snapshotRevision`
 once; a no-op does not write or advance it unless migration is required. `careerRevision` advances once
@@ -1311,3 +1313,50 @@ draft, verify an Achievement, or make provenance equivalent to evidence.
 Future M4 features may consume imported career records and their provenance,
 but must preserve the separate approval and verification semantics in
 DEC-009 and DEC-015.
+
+### 16.11 Candidate validation and duplicate suggestions
+
+CV-012 validates partial candidate data locally against the category contracts
+used by CV-011. The browser-side validator mirrors the strict category field
+shapes and CV-011's required-field, source, date, and URL findings. It retains
+unrecognized existing findings and recomputes findings owned by that contract
+after a reviewed-data edit. Validation and matching never rewrite candidate
+data, career records, source excerpts, or provenance. Structural violations
+remain in `reviewedData` and produce `invalid` findings rather than being
+silently repaired or discarded.
+
+Duplicate comparison keys apply Unicode NFKC, case folding, outer trimming,
+and whitespace collapsing while preserving punctuation. These keys are
+transient and are never stored. Matching uses the current `reviewedData` and
+existing career records only; it does not compare candidates with one another
+or inspect Jobs and Requirements.
+
+- A normalized Profile `fullName` match is `possible`.
+- Employment requires matching normalized `employer` and `roleTitle`; Education
+  requires matching normalized `institution` and `qualification`. A pair of
+  known date intervals that is clearly disjoint suppresses either suggestion.
+  Missing dates are not conflicts.
+- Certification has a `strong` match when both non-empty normalized
+  `credentialId` values match. Conflicting IDs suppress a suggestion. When
+  both IDs are absent, matching normalized `name` and `issuer` is `possible`;
+  a record with an ID does not fall back to name and issuer.
+- Achievement requires normalized `title` and `contribution` and is
+  `possible`. Evidence and verification status are not match signals.
+- Skills compare with Profile skills. Exact string equality is `strong`;
+  normalized equality with different original strings is `possible`.
+
+Suggestions carry stable signal codes and no numeric confidence. All
+qualifying existing targets are returned once, ordered by `strong` before
+`possible`, signal count descending, and target ID ascending. A suggestion is
+advisory; add, merge, or skip remains an explicit review decision. CV-007's
+exact-string check for a skill `existing` choice is unchanged.
+
+`refreshImportCandidateSuggestions` and
+`dismissImportDuplicateSuggestion` update only suggestion state and activity
+time; neither changes validation, reviewed data, provenance, review status,
+review decisions, or approval receipts. Dismissed target IDs are kept in the
+optional `dismissedDuplicateTargetIds` array so refresh does not restore them.
+A reviewed-data edit clears those IDs, recomputes validation and suggestions,
+marks changed supporting provenance `needs_review`, resets the candidate to
+pending, and invalidates its decision and receipt. Suggestion presentation is
+reserved for CV-014; CV-012 makes no backend or LLM calls.

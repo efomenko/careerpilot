@@ -12,7 +12,14 @@ import { validateJobRecord } from "./job-model.js";
 import { validateRequirementRecord } from "./requirement-model.js";
 import { validateAchievementMappingRecord } from "./achievement-mapping-model.js";
 import { calculateJobFitAssessment as calculateFitAssessment } from "./fit-assessment-helpers.js";
-import { createImportSession, createImportCandidate, validateImportSession } from "./import-model.js";
+import {
+  createImportSession,
+  createImportCandidate,
+  validateImportCandidate,
+  validateImportSession
+} from "./import-model.js";
+import { validateImportCandidateData } from "./import-candidate-validation.js";
+import { findImportDuplicateSuggestions } from "./import-duplicate-suggestions.js";
 import { isUtcTimestamp } from "./model-validation.js";
 import { validateApprovalReceipt } from "./approval-receipt.js";
 
@@ -779,6 +786,26 @@ export function createCareerState({ onMutation, onMutationError } = {}) {
     return output;
   }
 
+  function prepareImportCandidate(candidate, {
+    previousValidation = candidate.validation,
+    suppliedValidation,
+    dismissedDuplicateTargetIds = []
+  } = {}) {
+    const prepared = createImportCandidate({
+      ...candidate,
+      validation: validateImportCandidateData(
+        candidate.category, candidate.reviewedData, candidate.fieldProvenance,
+        previousValidation, suppliedValidation
+      ),
+      possibleDuplicates: [],
+      dismissedDuplicateTargetIds
+    });
+    prepared.possibleDuplicates = findImportDuplicateSuggestions(
+      prepared, state.getSnapshot(), dismissedDuplicateTargetIds
+    );
+    return createImportCandidate(prepared);
+  }
+
   function candidateIndex(session, id) {
     const matches = session.candidates.map((item, index) => item.id === id ? index : -1).filter((index) => index >= 0);
     if (matches.length !== 1) throw new Error(`Import candidate "${id}" is missing or ambiguous.`);
@@ -875,6 +902,10 @@ export function createCareerState({ onMutation, onMutationError } = {}) {
       if (session.candidates.some((item) => item.reviewStatus !== "pending") || session.reviewDecisions.length) {
         throw new Error("New import sessions cannot contain review decisions.");
       }
+      if (session.candidates.some((item) => item.dismissedDuplicateTargetIds?.length)) {
+        throw new Error("New candidates cannot include dismissed duplicate targets.");
+      }
+      session.candidates = session.candidates.map((item) => prepareImportCandidate(item));
       importData.sessions.push(copyNestedData(session));
       const result = copyNestedData(session);
       notifyMutation();
@@ -914,7 +945,13 @@ export function createCareerState({ onMutation, onMutationError } = {}) {
       importTime(session, at);
       if (session.status !== "processing") throw new Error("Candidates can only be added while processing.");
       if (!Array.isArray(candidates)) throw new TypeError("Candidates must be an array.");
-      const additions = copyNestedData(candidates).map((item) => createImportCandidate(item));
+      const additions = copyNestedData(candidates).map((item) => {
+        const source = createImportCandidate(item);
+        if (source.dismissedDuplicateTargetIds?.length) {
+          throw new Error("New candidates cannot include dismissed duplicate targets.");
+        }
+        return prepareImportCandidate(source);
+      });
       if (additions.some((item) => item.reviewStatus !== "pending")) throw new Error("New candidates must be pending.");
       const ids = [...session.candidates, ...additions].map((item) => item.id);
       if (new Set(ids).size !== ids.length) throw new Error("Duplicate import candidate ID.");
@@ -939,6 +976,16 @@ export function createCareerState({ onMutation, onMutationError } = {}) {
       const itemIndex = candidateIndex(session, candidateId);
       const current = session.candidates[itemIndex];
       const data = copyNestedData(reviewedData);
+      const suppliedValidation = copyNestedData(validation);
+      const validationInput = validateImportCandidate({
+        ...current,
+        reviewedData: data,
+        validation: suppliedValidation,
+        reviewStatus: "pending",
+        possibleDuplicates: [],
+        dismissedDuplicateTargetIds: []
+      });
+      if (!validationInput.valid) throwValidationError("Import candidate", validationInput.errors);
       const provenance = copyNestedData(current.fieldProvenance);
       for (const [path, items] of Object.entries(provenance)) {
         const before = reviewField(current.reviewedData, path);
@@ -947,9 +994,16 @@ export function createCareerState({ onMutation, onMutationError } = {}) {
           for (const item of items) if (item.associationStatus === "supports") item.associationStatus = "needs_review";
         }
       }
-      const updated = createImportCandidate({
-        ...current, reviewedData: data, validation: copyNestedData(validation),
-        fieldProvenance: provenance, reviewStatus: "pending"
+      const candidateData = {
+        ...current,
+        reviewedData: data,
+        fieldProvenance: provenance,
+        reviewStatus: "pending",
+        dismissedDuplicateTargetIds: []
+      };
+      const updated = prepareImportCandidate(candidateData, {
+        previousValidation: current.validation,
+        suppliedValidation
       });
       const candidates = [...session.candidates];
       candidates[itemIndex] = updated;
@@ -957,6 +1011,54 @@ export function createCareerState({ onMutation, onMutationError } = {}) {
         ...session, candidates, reviewDecisions: session.reviewDecisions.filter((item) => item.candidateId !== candidateId),
         lastActivityAt: at
       });
+    },
+
+    refreshImportCandidateSuggestions(id, candidateId, at) {
+      const index = importSessionIndex(id);
+      const session = importData.sessions[index];
+      importTime(session, at);
+      if (!["ready_for_review", "review_in_progress"].includes(session.status)) {
+        throw new Error("Import suggestions can only be refreshed during review.");
+      }
+      const itemIndex = candidateIndex(session, candidateId);
+      const current = session.candidates[itemIndex];
+      const allSuggestions = findImportDuplicateSuggestions(current, state.getSnapshot());
+      const dismissedDuplicateTargetIds = (current.dismissedDuplicateTargetIds ?? [])
+        .filter((targetId) => allSuggestions.some((item) => item.targetRecordId === targetId));
+      const dismissed = new Set(dismissedDuplicateTargetIds);
+      const updated = createImportCandidate({
+        ...current,
+        dismissedDuplicateTargetIds,
+        possibleDuplicates: allSuggestions.filter((item) => !dismissed.has(item.targetRecordId))
+      });
+      const candidates = [...session.candidates];
+      candidates[itemIndex] = updated;
+      return updateImportSession(index, { ...session, candidates, lastActivityAt: at });
+    },
+
+    dismissImportDuplicateSuggestion(id, candidateId, targetRecordId, at) {
+      const index = importSessionIndex(id);
+      const session = importData.sessions[index];
+      importTime(session, at);
+      if (session.status !== "review_in_progress") throw new Error("Import suggestions can only be dismissed during review.");
+      if (typeof targetRecordId !== "string" || !targetRecordId.trim()) {
+        throw new TypeError("A duplicate target ID is required.");
+      }
+      const itemIndex = candidateIndex(session, candidateId);
+      const current = session.candidates[itemIndex];
+      if (!current.possibleDuplicates.some((item) => item.targetRecordId === targetRecordId)) {
+        throw new Error("The duplicate suggestion does not exist.");
+      }
+      const dismissed = new Set(current.dismissedDuplicateTargetIds ?? []);
+      dismissed.add(targetRecordId);
+      const updated = createImportCandidate({
+        ...current,
+        dismissedDuplicateTargetIds: [...dismissed].sort(),
+        possibleDuplicates: current.possibleDuplicates.filter((item) => item.targetRecordId !== targetRecordId)
+      });
+      const candidates = [...session.candidates];
+      candidates[itemIndex] = updated;
+      return updateImportSession(index, { ...session, candidates, lastActivityAt: at });
     },
 
     decideImportCandidate(id, decision, at, { acknowledgeWarnings = false } = {}) {

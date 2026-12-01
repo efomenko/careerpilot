@@ -11,7 +11,8 @@ const mutationMethods = new Set([
   "updateJob", "archiveJob", "reactivateJob", "deleteJob", "createRequirement",
   "updateRequirement", "deleteRequirement", "createAchievementMapping", "deleteAchievementMapping",
   "restoreSnapshot", "createImportSession", "transitionImportSession", "retryImportSession",
-  "addImportCandidates", "setImportCategory", "updateImportCandidate", "decideImportCandidate"
+  "addImportCandidates", "setImportCategory", "updateImportCandidate", "decideImportCandidate",
+  "refreshImportCandidateSuggestions", "dismissImportDuplicateSuggestion"
 ]);
 
 const careerFields = ["profile", "employmentRecords", "achievementRecords", "educationRecords", "certificationRecords"];

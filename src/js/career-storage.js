@@ -10,7 +10,7 @@ import { createSnapshotWriter } from "./snapshot-writer.js";
 import { validateApprovalReceipt } from "./approval-receipt.js";
 
 const STORAGE_KEY = "careerpilot.state";
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 const v1SnapshotFields = ["profile", "employmentRecords", "achievementRecords"];
 const v2SnapshotFields = [
   ...v1SnapshotFields,
@@ -42,7 +42,7 @@ function snapshotFieldsForVersion(version) {
   if (version === 3) {
     return v3SnapshotFields;
   }
-  if (version === 4 || version === 5 || version === 6) {
+  if (version === 4 || version === 5 || version === 6 || version === 7) {
     return v4SnapshotFields;
   }
   return [];
@@ -924,7 +924,7 @@ function validateContainerArray(value, field, errors) {
 }
 
 function validateV4Containers(snapshot, errors, version) {
-  const containerFields = version === 6 ? v6ImportContainerFields : importContainerFields;
+  const containerFields = version >= 6 ? v6ImportContainerFields : importContainerFields;
   validateContainerArray(snapshot.educationRecords, "educationRecords", errors);
   validateContainerArray(snapshot.certificationRecords, "certificationRecords", errors);
 
@@ -1646,9 +1646,9 @@ function numericTokenProtectionReason(raw) {
  * Public API:
  * - load(): return `missing`, `loaded`, `protected`, `corrupt`, `unsupported-version`, or
  *   `unavailable`, with a validated snapshot where applicable.
- * - createWriter(options): create the coordinated writer for complete v6 snapshots.
+ * - createWriter(options): create the coordinated writer for complete v7 snapshots.
  *
- * Valid historical snapshots are migrated in memory to version 6.
+ * Valid historical snapshots are migrated in memory to version 7.
  * Loading never writes storage; corrupt or unsupported data disables writes for
  * this adapter instance. Each save rechecks stored data. Historical negative
  * zero and unsafe raw numeric tokens disable writes to prevent lossy replacement.
@@ -1776,7 +1776,8 @@ export function createCareerStorage(storage) {
           writesDisabled: true
         };
       }
-      if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6) {
+      if (version !== 1 && version !== 2 && version !== 3 && version !== 4
+        && version !== 5 && version !== 6 && version !== 7) {
         writesDisabled = true;
         return { status: "unsupported-version", version, writesDisabled: true };
       }
@@ -1897,13 +1898,13 @@ export function createCareerStorage(storage) {
       if (version >= 4) {
         return {
           status: "loaded",
-          snapshot: version === 6 ? v3Validation.snapshot : {
+          snapshot: version >= 6 ? v3Validation.snapshot : {
             ...v3Validation.snapshot,
             import: { ...v3Validation.snapshot.import, approvalReceipts: [] }
           },
           snapshotRevision: version >= 5 ? envelope.snapshotRevision : 0,
           careerRevision: version >= 5 ? envelope.careerRevision : 0,
-          ...(version < 6 ? { needsMigration: true } : {})
+          ...(version < 7 ? { needsMigration: true } : {})
         };
       }
 

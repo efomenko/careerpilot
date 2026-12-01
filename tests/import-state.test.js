@@ -11,9 +11,21 @@ const valid = { status: "valid", errors: [], warnings: [] };
 const warning = { status: "warning", errors: [], warnings: [{ code: "W", message: "Review" }] };
 const invalid = { status: "invalid", errors: [{ code: "E", message: "Invalid" }], warnings: [] };
 function candidate(id = "candidate") {
+  const reviewedData = {
+    employer: "Firm",
+    roleTitle: "Engineer",
+    startDate: { value: "2020", precision: "year" },
+    endDate: null,
+    isCurrent: true,
+    responsibilities: ["Led a team"]
+  };
+  const fieldProvenance = Object.fromEntries(
+    ["employer", "roleTitle", "startDate", "isCurrent", "responsibilities"]
+      .map((field) => [field, [{ ...provenanceItem(), fieldPath: field }]])
+  );
   return {
-    id, category: "employment", originalData: { roleTitle: "Engineer" }, reviewedData: { roleTitle: "Engineer" },
-    fieldProvenance: { roleTitle: [provenanceItem()] }, validation: valid, reviewStatus: "pending", possibleDuplicates: []
+    id, category: "employment", originalData: reviewedData, reviewedData,
+    fieldProvenance, validation: valid, reviewStatus: "pending", possibleDuplicates: []
   };
 }
 function session() {
@@ -106,7 +118,8 @@ test("review edits require validation, preserve originals, and invalidate decisi
   const state = createCareerState();
   reviewing(state);
   state.decideImportCandidate("session", { candidateId: "candidate", action: "add" }, start);
-  const result = state.updateImportCandidate("session", "candidate", { roleTitle: "Manager" }, warning, later);
+  const edited = { ...candidate().reviewedData, roleTitle: "Manager" };
+  const result = state.updateImportCandidate("session", "candidate", edited, warning, later);
   assert.equal(result.candidates[0].originalData.roleTitle, "Engineer");
   assert.equal(result.candidates[0].fieldProvenance.roleTitle[0].extractedValue, "source");
   assert.equal(result.candidates[0].fieldProvenance.roleTitle[0].associationStatus, "needs_review");
@@ -114,7 +127,7 @@ test("review edits require validation, preserve originals, and invalidate decisi
   assert.deepEqual(result.reviewDecisions, []);
   assert.throws(() => state.decideImportCandidate("session", { candidateId: "candidate", action: "add" }, later), /acknowledged/);
   state.decideImportCandidate("session", { candidateId: "candidate", action: "add" }, later, { acknowledgeWarnings: true });
-  state.updateImportCandidate("session", "candidate", { roleTitle: "Manager" }, invalid, later);
+  state.updateImportCandidate("session", "candidate", edited, invalid, later);
   assert.throws(() => state.decideImportCandidate("session", { candidateId: "candidate", action: "merge",
     targetRecordId: "target", fieldChoices: {} }, later, { acknowledgeWarnings: true }), TypeError);
   assert.deepEqual(state.getImportSession("session").reviewDecisions, []);
@@ -226,14 +239,15 @@ test("merge receipt captures the target and replacement, edit, revalidation and 
   });
   assert.deepEqual(receipts[0].decision, decision);
   assert.equal(receipts[0].careerRevision, 1);
-  await state.updateImportCandidate("session", "candidate", { roleTitle: "Manager" }, warning, later);
+  const edited = { ...candidate().reviewedData, roleTitle: "Manager" };
+  await state.updateImportCandidate("session", "candidate", edited, warning, later);
   assert.deepEqual(state.getSnapshot().import.approvalReceipts, []);
   await assert.rejects(state.decideImportCandidate("session", decision, later), /acknowledged/);
   await state.decideImportCandidate("session", decision, later, { acknowledgeWarnings: true });
   receipts = state.getSnapshot().import.approvalReceipts;
   assert.equal(receipts[0].acknowledgedWarnings, true);
   assert.equal(receipts[0].reviewed.fieldProvenance.roleTitle[0].associationStatus, "needs_review");
-  await state.updateImportCandidate("session", "candidate", { roleTitle: "Manager" }, warning, later);
+  await state.updateImportCandidate("session", "candidate", edited, warning, later);
   assert.deepEqual(state.getSnapshot().import.approvalReceipts, []);
   await state.decideImportCandidate("session", decision, later, { acknowledgeWarnings: true });
   await state.decideImportCandidate("session", { candidateId: "candidate", action: "skip" }, later);
@@ -278,13 +292,103 @@ test("legacy approvals stay receiptless on reload until a fresh decision", async
   assert.equal(reloaded.state.getSnapshot().import.approvalReceipts.length, 1);
 });
 
+test("suggestion refresh and dismissal preserve validation, decisions, receipts, and dismissed targets", async () => {
+  const context = receiptPersistence();
+  const { persistence } = context;
+  const state = persistence.state;
+  const employment = {
+    employer: "Firm",
+    roleTitle: "Engineer",
+    startDate: { value: "2020", precision: "year" },
+    endDate: null,
+    isCurrent: true,
+    responsibilities: ["Led a team"]
+  };
+  await state.addEmploymentRecord(employment, { id: "employment-z", createdAt: start });
+  await state.addEmploymentRecord(employment, { id: "employment-a", createdAt: start });
+  await prepareReview(state);
+
+  const initial = state.getImportSession("session");
+  assert.deepEqual(initial.candidates[0].possibleDuplicates.map((item) => item.targetRecordId),
+    ["employment-a", "employment-z"]);
+  await state.decideImportCandidate("session", { candidateId: "candidate", action: "add" }, later);
+  const decided = state.getImportSession("session");
+  const receipt = state.getSnapshot().import.approvalReceipts[0];
+  await state.refreshImportCandidateSuggestions("session", "candidate", later);
+
+  const refreshed = state.getImportSession("session");
+  assert.deepEqual(refreshed.candidates[0].validation, decided.candidates[0].validation);
+  assert.deepEqual(refreshed.candidates[0].fieldProvenance, decided.candidates[0].fieldProvenance);
+  assert.deepEqual(refreshed.candidates[0].reviewedData, decided.candidates[0].reviewedData);
+  assert.equal(refreshed.candidates[0].reviewStatus, "accepted");
+  assert.deepEqual(refreshed.reviewDecisions, decided.reviewDecisions);
+  assert.deepEqual(state.getSnapshot().import.approvalReceipts, [receipt]);
+
+  await state.dismissImportDuplicateSuggestion("session", "candidate", "employment-z", later);
+  const dismissed = state.getImportSession("session");
+  assert.deepEqual(dismissed.candidates[0].possibleDuplicates.map((item) => item.targetRecordId),
+    ["employment-a"]);
+  assert.deepEqual(dismissed.candidates[0].dismissedDuplicateTargetIds, ["employment-z"]);
+  assert.equal(dismissed.candidates[0].reviewStatus, "accepted");
+  assert.deepEqual(dismissed.reviewDecisions, decided.reviewDecisions);
+  assert.deepEqual(dismissed.candidates[0].validation, decided.candidates[0].validation);
+  assert.deepEqual(state.getSnapshot().import.approvalReceipts, [receipt]);
+
+  await state.refreshImportCandidateSuggestions("session", "candidate", later);
+  assert.deepEqual(state.getImportSession("session").candidates[0].possibleDuplicates
+    .map((item) => item.targetRecordId), ["employment-a"]);
+  assert.deepEqual(state.getImportSession("session").candidates[0].dismissedDuplicateTargetIds, ["employment-z"]);
+  const reloaded = createCareerPersistence(context.storage, context.options);
+  assert.deepEqual(reloaded.state.getImportSession("session").candidates[0].dismissedDuplicateTargetIds,
+    ["employment-z"]);
+});
+
+test("reviewed-data edits clear dismissed targets, recalculate matches, and invalidate decisions", async () => {
+  const { persistence } = receiptPersistence();
+  const state = persistence.state;
+  await state.addEmploymentRecord(candidate().reviewedData, { id: "employment", createdAt: start });
+  await prepareReview(state);
+  await state.decideImportCandidate("session", { candidateId: "candidate", action: "add" }, later);
+  await state.dismissImportDuplicateSuggestion("session", "candidate", "employment", later);
+  assert.equal(state.getSnapshot().import.approvalReceipts.length, 1);
+
+  const edited = { ...candidate().reviewedData, employer: "Different Firm" };
+  const updated = await state.updateImportCandidate("session", "candidate", edited, valid, later);
+  assert.equal(updated.candidates[0].reviewStatus, "pending");
+  assert.deepEqual(updated.reviewDecisions, []);
+  assert.deepEqual(updated.candidates[0].dismissedDuplicateTargetIds, []);
+  assert.deepEqual(updated.candidates[0].possibleDuplicates, []);
+  assert.deepEqual(state.getSnapshot().import.approvalReceipts, []);
+  assert.equal(updated.candidates[0].fieldProvenance.employer[0].associationStatus, "needs_review");
+});
+
+test("candidate addition validates category data locally and preserves external findings", () => {
+  const state = createCareerState();
+  state.createImportSession(session());
+  const malformed = {
+    id: "skill", category: "skill", originalData: { value: 42 }, reviewedData: { value: 42 },
+    fieldProvenance: { value: [{ ...provenanceItem(), fieldPath: "value" }] },
+    validation: { status: "warning", errors: [], warnings: [{ code: "external_warning", message: "Keep me." }] },
+    reviewStatus: "pending", possibleDuplicates: []
+  };
+  const result = state.addImportCandidates("session", [malformed], start);
+  assert.deepEqual(result.candidates[0].reviewedData, { value: 42 });
+  assert.equal(result.candidates[0].validation.status, "invalid");
+  assert.ok(result.candidates[0].validation.errors.some((item) => item.code === "invalid_value"));
+  assert.deepEqual(result.candidates[0].validation.warnings, [
+    { code: "external_warning", message: "Keep me." }
+  ]);
+});
+
 test("skill merge captures the profile and expiry rejects a fresh approval", async () => {
   const { persistence } = receiptPersistence();
   const state = persistence.state;
   await state.createProfile({ fullName: "Name", headline: "", summary: "", skills: [] },
     { id: "profile", createdAt: start });
   const skill = { ...candidate(), category: "skill", originalData: { value: "JS" },
-    reviewedData: { value: "JS" }, fieldProvenance: {} };
+    reviewedData: { value: "JS" }, fieldProvenance: {
+      value: [{ ...provenanceItem(), fieldPath: "value" }]
+    } };
   await state.createImportSession(session());
   await state.addImportCandidates("session", [skill], start);
   await state.transitionImportSession("session", "ready_for_review", start);

@@ -1,0 +1,179 @@
+[
+  {
+    "category": "profile",
+    "data": {
+      "fullName": "Ada Example",
+      "skills": []
+    },
+    "sourcePaths": ["fullName"],
+    "expected": {
+      "status": "invalid",
+      "errors": [
+        {
+          "code": "missing_headline",
+          "message": "Required field 'headline' was not extracted."
+        },
+        {
+          "code": "missing_summary",
+          "message": "Required field 'summary' was not extracted."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "empty_skills",
+          "message": "No values were extracted for 'skills'."
+        }
+      ]
+    }
+  },
+  {
+    "category": "employment",
+    "data": {
+      "employer": "Example Corp",
+      "roleTitle": "Engineer",
+      "startDate": {
+        "value": "2020",
+        "precision": "year"
+      },
+      "endDate": null,
+      "isCurrent": true,
+      "responsibilities": []
+    },
+    "sourcePaths": ["employer", "roleTitle", "startDate", "isCurrent"],
+    "expected": {
+      "status": "warning",
+      "errors": [],
+      "warnings": [
+        {
+          "code": "empty_responsibilities",
+          "message": "No values were extracted for 'responsibilities'."
+        }
+      ]
+    }
+  },
+  {
+    "category": "education",
+    "data": {
+      "institution": "Example University",
+      "qualification": "Bachelor degree",
+      "startDate": {
+        "value": "2020",
+        "precision": "year"
+      },
+      "endDate": {
+        "value": "2020-06",
+        "precision": "month"
+      },
+      "isCurrent": false
+    },
+    "sourcePaths": [
+      "institution",
+      "qualification",
+      "startDate",
+      "endDate",
+      "isCurrent"
+    ],
+    "expected": {
+      "status": "warning",
+      "errors": [],
+      "warnings": [
+        {
+          "code": "date_precision_ambiguous",
+          "message": "The date precision leaves chronological order uncertain."
+        }
+      ]
+    }
+  },
+  {
+    "category": "certification",
+    "data": {
+      "name": "Example Certificate",
+      "issuer": "Example Authority",
+      "issuedDate": null,
+      "expirationDate": null
+    },
+    "sourcePaths": ["name", "issuer"],
+    "expected": {
+      "status": "warning",
+      "errors": [],
+      "warnings": [
+        {
+          "code": "unknown_issuedDate",
+          "message": "The source does not establish 'issuedDate'."
+        },
+        {
+          "code": "unknown_expirationDate",
+          "message": "The source does not establish 'expirationDate'."
+        }
+      ]
+    }
+  },
+  {
+    "category": "certification",
+    "data": {
+      "name": "Example Certificate",
+      "issuer": "Example Authority",
+      "issuedDate": null,
+      "expirationDate": null,
+      "credentialUrl": "https://example.com:99999"
+    },
+    "sourcePaths": ["name", "issuer", "credentialUrl"],
+    "expected": {
+      "status": "invalid",
+      "errors": [
+        {
+          "code": "invalid_credential_url",
+          "message": "Use an absolute HTTP or HTTPS credential URL."
+        }
+      ],
+      "warnings": [
+        {
+          "code": "unknown_issuedDate",
+          "message": "The source does not establish 'issuedDate'."
+        },
+        {
+          "code": "unknown_expirationDate",
+          "message": "The source does not establish 'expirationDate'."
+        }
+      ]
+    }
+  },
+  {
+    "category": "skill",
+    "data": {
+      "value": "Rust"
+    },
+    "sourcePaths": ["value"],
+    "expected": {
+      "status": "valid",
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "category": "achievement",
+    "data": {
+      "title": "Reduced processing time",
+      "contribution": "Automated a repetitive workflow",
+      "metrics": [
+        {
+          "name": "",
+          "value": 1,
+          "unit": "",
+          "basis": "estimated"
+        }
+      ]
+    },
+    "sourcePaths": ["title", "contribution", "metrics"],
+    "expected": {
+      "status": "invalid",
+      "errors": [
+        {
+          "code": "invalid_metric",
+          "message": "Achievement metric names and units must not be blank."
+        }
+      ],
+      "warnings": []
+    }
+  }
+]

@@ -542,8 +542,8 @@ test("migrates populated version-1 snapshots through version 5", async () => {
   fake.setError = null;
   assert.equal((await writeSnapshot(adapter, result.snapshot)).status, "saved");
   const saved = JSON.parse(fake.values.get(storageKey));
-  assert.equal(saved.version, 6);
-  assert.deepEqual(saved, { version: 6, snapshotRevision: 1, careerRevision: 0, ...result.snapshot });
+  assert.equal(saved.version, 7);
+  assert.deepEqual(saved, { version: 7, snapshotRevision: 1, careerRevision: 0, ...result.snapshot });
 });
 
 test("rejects malformed version-1 snapshots during migration", async () => {
@@ -1253,14 +1253,14 @@ test("rejects a non-numeric envelope version as corrupt", () => {
 });
 
 test("reports a numeric unsupported version distinctly and disables writes", async () => {
-  const original = JSON.stringify(envelope(snapshot(), { version: 7 }));
+  const original = JSON.stringify(envelope(snapshot(), { version: 8 }));
   const fake = createFakeStorage(original);
   const adapter = createCareerStorage(fake);
   const result = adapter.load();
 
   assert.deepEqual(result, {
     status: "unsupported-version",
-    version: 7,
+    version: 8,
     writesDisabled: true
   });
   const writer = adapter.createWriter({
@@ -1356,7 +1356,7 @@ test("a throwing getItem returns unavailable without disabling writes", async ()
   assert.equal(adapter.load().status, "loaded");
 });
 
-test("saves the exact version-5 envelope with one setItem call", async () => {
+test("saves the exact version-7 envelope with one setItem call", async () => {
   const fake = createFakeStorage();
   const data = snapshot();
   const result = await writeSnapshot(createCareerStorage(fake), data);
@@ -1380,8 +1380,8 @@ test("saves the exact version-5 envelope with one setItem call", async () => {
     "snapshotRevision",
     "version"
   ]);
-  assert.equal(saved.version, 6);
-  assert.deepEqual(saved, { version: 6, snapshotRevision: 1, careerRevision: 0, ...data });
+  assert.equal(saved.version, 7);
+  assert.deepEqual(saved, { version: 7, snapshotRevision: 1, careerRevision: 0, ...data });
 });
 
 test("invalid snapshots, duplicate IDs, and invalid links are not written", async () => {
@@ -1609,7 +1609,7 @@ test("ordinary model and evidence arrays with valid metrics save and load", asyn
   assert.deepEqual(loaded.snapshot, data);
 });
 
-test("version-5 serialization round trip preserves all collections without assessments", async () => {
+test("version-7 serialization round trip preserves all collections without assessments", async () => {
   const data = snapshot({
     jobs: [jobRecord()],
     requirements: [requirementRecord()],
@@ -1625,7 +1625,7 @@ test("version-5 serialization round trip preserves all collections without asses
 
   assert.equal((await writeSnapshot(adapter, data)).status, "saved");
   const envelopeData = JSON.parse(fake.values.get(storageKey));
-  assert.equal(envelopeData.version, 6);
+  assert.equal(envelopeData.version, 7);
   assert.deepEqual(Object.keys(envelopeData).sort(), [
     "achievementMappings",
     "achievementRecords",
@@ -1851,7 +1851,7 @@ test("factory rejects dependencies without the Storage-like methods", () => {
   assert.throws(() => createCareerStorage({ getItem() {} }), TypeError);
 });
 
-test("coordinated storage migrates historical snapshots without writing and saves v6", async () => {
+test("coordinated storage migrates historical snapshots without writing and saves v7", async () => {
   for (const raw of [
     JSON.stringify(v1Envelope()),
     JSON.stringify(v2Envelope()),
@@ -1887,7 +1887,7 @@ test("coordinated storage migrates historical snapshots without writing and save
     const result = await writer.write(0, (value) => ({ snapshot: value }));
     assert.equal(result.status, "saved");
     const saved = JSON.parse(fake.values.get(storageKey));
-    assert.equal(saved.version, 6);
+    assert.equal(saved.version, 7);
     assert.equal(saved.snapshotRevision, 1);
     assert.equal(saved.careerRevision, 0);
     assert.deepEqual(adapter.load().snapshot, loaded.snapshot);
@@ -1956,13 +1956,13 @@ test("v5 migration preserves opaque import data and revisions without creating r
   assert.equal((await writer.write(8, (snapshot) => ({ snapshot }))).status, "saved");
   assert.deepEqual(writer.getRevisions(), { snapshotRevision: 9, careerRevision: 3 });
   assert.deepEqual(JSON.parse(fake.values.get(storageKey)), {
-    version: 6, snapshotRevision: 9, careerRevision: 3, ...data
+    version: 7, snapshotRevision: 9, careerRevision: 3, ...data
   });
   assert.equal((await writer.write(9, (snapshot) => ({ snapshot }))).status, "unchanged");
   assert.equal(fake.calls.setItem.length, 1);
 });
 
-test("v6 receipt-only write advances snapshot revision and round-trips valid receipts", async () => {
+test("v7 receipt-only write advances snapshot revision and round-trips valid receipts", async () => {
   const fake = createFakeStorage();
   const adapter = createCareerStorage(fake);
   const initial = adapter.load();
@@ -1983,10 +1983,10 @@ test("v6 receipt-only write advances snapshot revision and round-trips valid rec
   assert.equal(result.status, "saved");
   assert.deepEqual(writer.getRevisions(), { snapshotRevision: 1, careerRevision: 0 });
   assert.deepEqual(adapter.load().snapshot.import.approvalReceipts, [addition]);
-  assert.equal(JSON.parse(fake.values.get(storageKey)).version, 6);
+  assert.equal(JSON.parse(fake.values.get(storageKey)).version, 7);
 });
 
-test("v6 accepts a complete merge receipt with acknowledged warnings and target state", async () => {
+test("v7 accepts a complete merge receipt with acknowledged warnings and target state", async () => {
   const reviewed = receipt().reviewed;
   reviewed.validation = { status: "warning", errors: [], warnings: [{ code: "W", message: "Warning" }] };
   const merge = receipt({
@@ -2030,6 +2030,93 @@ test("v6 rejects malformed or duplicate receipts and malformed containers withou
   assert.equal(createCareerStorage(createFakeStorage(missing)).load().status, "corrupt");
   const invalidV5 = JSON.stringify({ version: 5, snapshotRevision: 5, careerRevision: 3, ...snapshot() });
   assert.equal(createCareerStorage(createFakeStorage(invalidV5)).load().status, "corrupt");
+});
+
+test("v6 migration preserves receipts, revisions, sessions, and candidate values in v7", async () => {
+  const priorReceipt = receipt({
+    sessionId: "session",
+    candidateId: "candidate",
+    reviewed: {
+      category: "skill",
+      reviewedData: { value: "Rust" },
+      fieldProvenance: { value: [{ ...provenanceItem(), fieldPath: "value" }] },
+      validation: { status: "valid", errors: [], warnings: [] }
+    },
+    decision: { candidateId: "candidate", action: "add" },
+    careerRevision: 2,
+    approvedAt: timestamp,
+    expiresAt: "2025-04-27T14:30:00.000Z"
+  });
+  const data = snapshot({
+    import: {
+      sessions: [{
+        id: "session",
+        status: "processing",
+        sourceDocument: {
+          id: "document", fileName: "cv.pdf", mimeType: "application/pdf", language: "en",
+          uploadedAt: timestamp, deleteBy: "2025-04-21T14:30:00.000Z", status: "uploaded"
+        },
+        createdAt: timestamp,
+        expiresAt: "2025-04-27T14:30:00.000Z",
+        lastActivityAt: timestamp,
+        currentCategory: null,
+        candidates: [{
+          id: "candidate",
+          category: "skill",
+          originalData: { value: "Rust" },
+          reviewedData: { value: "Rust" },
+          fieldProvenance: { value: [{ ...provenanceItem(), fieldPath: "value" }] },
+          validation: { status: "valid", errors: [], warnings: [] },
+          reviewStatus: "pending",
+          possibleDuplicates: []
+        }],
+        reviewDecisions: [],
+        processingAttempts: []
+      }],
+      completedBatches: [],
+      importReports: [],
+      approvalReceipts: [priorReceipt]
+    }
+  });
+  const historicalCandidate = structuredClone(data.import.sessions[0].candidates[0]);
+  const raw = JSON.stringify({ version: 6, snapshotRevision: 4, careerRevision: 2, ...data });
+  const fake = createFakeStorage(raw);
+  const adapter = createCareerStorage(fake);
+  const loaded = adapter.load();
+  assert.equal(loaded.status, "loaded");
+  assert.equal(loaded.needsMigration, true);
+  assert.deepEqual(loaded.snapshot, data);
+  assert.equal(loaded.snapshotRevision, 4);
+  assert.equal(loaded.careerRevision, 2);
+  assert.deepEqual(loaded.snapshot.import.approvalReceipts, [priorReceipt]);
+  assert.equal(fake.values.get(storageKey), raw);
+  const restored = createCareerState();
+  restored.restoreSnapshot(loaded.snapshot);
+  assert.equal(restored.getImportSession("session").candidates[0].dismissedDuplicateTargetIds, undefined);
+
+  const writer = adapter.createWriter({
+    locks: { request: (name, options, callback) => callback() },
+    secureContext: true,
+    initialSnapshot: loaded.snapshot,
+    initialSnapshotRevision: loaded.snapshotRevision,
+    initialCareerRevision: loaded.careerRevision,
+    copySnapshot: structuredClone,
+    careerData: (value) => value.profile
+  });
+  const written = await writer.write(4, (value) => ({ snapshot: value }));
+  assert.equal(written.status, "saved");
+  assert.deepEqual(writer.getRevisions(), { snapshotRevision: 5, careerRevision: 2 });
+  const persisted = JSON.parse(fake.values.get(storageKey));
+  assert.equal(persisted.version, 7);
+  assert.equal(persisted.snapshotRevision, 5);
+  assert.equal(persisted.careerRevision, 2);
+  assert.deepEqual(persisted.import.sessions, data.import.sessions);
+  assert.deepEqual(persisted.import.approvalReceipts, [priorReceipt]);
+  assert.deepEqual(persisted.import.sessions[0].candidates[0], historicalCandidate);
+  const reloaded = adapter.load();
+  assert.equal(reloaded.status, "loaded");
+  assert.deepEqual(reloaded.snapshot.import.sessions[0].candidates[0], historicalCandidate);
+  assert.deepEqual(reloaded.snapshot.import.approvalReceipts, [priorReceipt]);
 });
 
 test("v6 receipt validation rejects accessors without invoking them", async () => {
