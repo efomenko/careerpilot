@@ -676,16 +676,25 @@ The template must omit unavailable information rather than inventing details.
 
 ### Future AI integration
 
-AI should be accessed through a defined service interface. UI components should not depend directly on a particular provider's response format.
+AI is accessed through a provider-neutral asynchronous text-generation
+interface. The initial OpenAI adapter is an implementation detail; callers
+receive only the provider-neutral result and error types. The adapter requires
+an explicit provider and model plus a backend-only API key; it does not select
+or default a model.
 
-The service should:
+The adapter separates server-owned task instructions from untrusted input
+text, returns plain text, applies a 30-second timeout, disables SDK automatic
+retries, and rejects empty, malformed, unsupported, or over-64-KiB UTF-8
+responses. Requests are capped at 8,192 output tokens. Provider configuration,
+timeout, rate-limit, availability, rejection, and invalid-response failures
+are mapped to stable sanitized errors. Prompts, document content, personal
+data, secrets, and provider response bodies must not be logged.
 
-- Accept explicit input data.
-- Return structured output.
-- Validate output against a schema.
-- preserve references to source records where feasible.
-- Handle timeouts, errors, and bounded retries.
-- Never bypass the draft approval workflow.
+The adapter is not connected to the CV-009 upload route until the approved
+user-facing external-transmission disclosure exists. CV-011 owns CV-specific
+prompts, structured candidate extraction, schema validation, and
+normalization. AI output remains a proposal and must not bypass user review,
+approval, or evidence and verification rules.
 
 ## 13. Security and Privacy
 

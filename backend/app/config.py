@@ -1,6 +1,6 @@
 import os
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -9,8 +9,16 @@ class ConfigurationError(ValueError):
 
 
 @dataclass(frozen=True)
+class LLMSettings:
+    provider: str | None = None
+    model: str | None = None
+    api_key: str | None = field(default=None, repr=False, compare=False)
+
+
+@dataclass(frozen=True)
 class Settings:
     temp_dir: Path
+    llm: LLMSettings = field(default_factory=LLMSettings)
 
 
 def validate_temp_dir(value: str) -> Path:
@@ -36,4 +44,9 @@ def load_settings() -> Settings:
         "CAREERPILOT_TEMP_DIR",
         str(Path(tempfile.gettempdir()) / "careerpilot"),
     )
-    return Settings(temp_dir=validate_temp_dir(value))
+    llm = LLMSettings(
+        provider=os.environ.get("CAREERPILOT_LLM_PROVIDER"),
+        model=os.environ.get("CAREERPILOT_LLM_MODEL"),
+        api_key=os.environ.get("OPENAI_API_KEY"),
+    )
+    return Settings(temp_dir=validate_temp_dir(value), llm=llm)

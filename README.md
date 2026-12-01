@@ -164,6 +164,30 @@ protections. Do not expose it to a network; use synthetic or anonymized CVs
 during development. The startup command disables access logging so request URLs are
 not recorded by Uvicorn.
 
+### LLM adapter configuration
+
+The provider-neutral asynchronous text-generation adapter and its initial
+OpenAI implementation are not connected to `POST /api/imports`. The backend
+and `/health` continue to work without LLM credentials. Creating the adapter
+requires all three server-side settings:
+
+- `CAREERPILOT_LLM_PROVIDER=openai`
+- `CAREERPILOT_LLM_MODEL` set to an explicitly selected model identifier; no
+  model is selected or defaulted by the application.
+- `OPENAI_API_KEY` supplied through the server environment or a secret
+  manager. Never place the key in frontend code or tracked files.
+
+The adapter keeps task instructions separate from submitted text, treats that
+text as untrusted data, uses a 30-second timeout, and disables SDK retries.
+It returns plain text only, with an 8,192-token request ceiling and a 64 KiB
+UTF-8 response limit. Configuration, timeout, rate-limit, availability,
+provider-rejection, and invalid-response errors use stable sanitized error
+types. Provider prompts, document contents, secrets, and raw provider
+responses are not logged. CV-specific prompts and structured candidate
+extraction belong to CV-011. Do not send real CV data to an external provider
+until the approved user-facing disclosure flow and provider privacy review
+are in place.
+
 ## Project Structure
 
 The intended structure is:
