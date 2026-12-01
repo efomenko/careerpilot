@@ -938,7 +938,7 @@ Source-document language is `en`, `ru`, or `und` (undetermined). Existing
 `en` and `ru` records remain valid. `und` is used when meaningful linguistic
 text is present but its language cannot be reliably determined. A confidently
 detected unsupported language is rejected by the extraction endpoint.
-Provenance language remains restricted to `en` or `ru`.
+Provenance language is `en`, `ru`, or `und`, matching the source document.
 
 Decision actions are `add`, `merge`, and `skip`. Duplicate suggestions
 identify a target record ID, similarity signals, and match level `possible`
@@ -1010,6 +1010,47 @@ deletes backend files nor commits approved records.
 
 ### 16.5 Field-level provenance and structured dates
 
+CV-011's backend structured-extraction service consumes the CV-009
+`{ text, language }` result without reparsing or translating it. It remains
+disconnected from the upload route until external-transmission disclosure and
+provider privacy review are approved. The service sends document text only as
+the adapter's untrusted `input_text`, separate from server-owned instructions.
+
+The model may return only a JSON object containing `candidates`; each
+candidate contains a supported `category`, partial category-specific `data`,
+and `fieldSources` entries with a stable `fieldPath` and an exact source
+`excerpt`. Category fields are strict and aligned with the career models.
+Excerpts must occur verbatim in the extracted text and be no longer than 500
+Unicode code points. Unknown fields and paths, malformed JSON, and invalid
+excerpts are rejected; one corrective provider call is allowed for structural
+output failures. Semantic omissions and candidate validation findings are not
+retried.
+
+The backend creates each complete candidate envelope, IDs, timestamps,
+validation findings, provenance, `pending` review status, and an empty
+`possibleDuplicates` list. Missing required model fields produce stable
+validation findings; no placeholder facts are invented. The model cannot
+provide identifiers, review decisions, provenance metadata, Achievement
+evidence or verification status, or Employment relationships. Achievement
+evidence remains separate from provenance, and approved Achievement creation
+continues to set verification to `unverified`. Skill strings are preserved
+verbatim; normalization and duplicate suggestions remain in CV-012.
+
+The service returns only newly generated candidates and does not mutate career
+or import-session state. The existing failed-session retry path appends an
+attempt while retaining candidates and review decisions; candidate IDs are
+checked against caller-supplied reserved IDs before returning new candidates.
+Provider errors are passed through as CV-010's sanitized typed errors. The
+service does not log prompts, source text, personal data, credentials, or raw
+provider output.
+
+Candidate findings use stable codes: `missing_<field>`,
+`missing_source_<field>`, `empty_<field>`, `unknown_<dateField>`,
+`current_record_end_date`, `end_before_start`,
+`date_precision_ambiguous`, `invalid_credential_url`, and `invalid_metric`.
+Structural model-output failures instead return a sanitized
+`invalid_model_output` service error after the single corrective attempt.
+
 Each provenance item has:
 
 ```js
@@ -1039,8 +1080,8 @@ Provenance does not verify claims and does not replace Achievement evidence.
 
 The standalone Provenance model requires a non-blank ID, source-document ID,
 field path, excerpt, and creation timestamp. `sourceType` is `cv`;
-`associationStatus` uses the values above; and `language` is `en` or `ru` for
-the initial supported languages. `extractedValue` may be any JSON-compatible
+`associationStatus` uses the values above; and `language` is `en`, `ru`, or
+`und` to match the source document. `extractedValue` may be any JSON-compatible
 value and is copied when a record is constructed. A supplied `page` is a
 positive safe integer. Field paths are non-blank and must not encode numeric
 array indexes. Excerpts must be non-blank and no longer than 500 Unicode code

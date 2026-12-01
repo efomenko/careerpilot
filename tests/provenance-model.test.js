@@ -46,9 +46,9 @@ test("constructs and validates a complete Provenance record", () => {
   assert.equal(Object.hasOwn(record, "updatedAt"), false);
 });
 
-test("accepts each association status and both supported languages", () => {
+test("accepts each association status and all supported languages", () => {
   for (const associationStatus of ["supports", "needs_review", "context_only"]) {
-    for (const language of ["en", "ru"]) {
+    for (const language of ["en", "ru", "und"]) {
       const record = createProvenanceRecord(provenanceInput({ associationStatus, language }), {
         id: "provenance-id",
         createdAt: timestamp

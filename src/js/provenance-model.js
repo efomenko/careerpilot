@@ -13,7 +13,7 @@ const provenanceFields = [
 const recordFields = ["id", ...provenanceFields, "createdAt"];
 const metadataFields = ["id", "createdAt"];
 const sourceTypes = ["cv"];
-const languages = ["en", "ru"];
+const languages = ["en", "ru", "und"];
 const associationStatuses = ["supports", "needs_review", "context_only"];
 
 function isObject(value) {
@@ -66,7 +66,7 @@ function addProvenanceFieldErrors(value, errors) {
   }
 
   if (Object.hasOwn(value, "language") && !languages.includes(value.language)) {
-    errors.push({ field: "language", message: 'This field must be "en" or "ru".' });
+    errors.push({ field: "language", message: 'This field must be "en", "ru", or "und".' });
   }
 
   if (Object.hasOwn(value, "associationStatus")

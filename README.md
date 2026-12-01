@@ -184,9 +184,29 @@ UTF-8 response limit. Configuration, timeout, rate-limit, availability,
 provider-rejection, and invalid-response errors use stable sanitized error
 types. Provider prompts, document contents, secrets, and raw provider
 responses are not logged. CV-specific prompts and structured candidate
-extraction belong to CV-011. Do not send real CV data to an external provider
-until the approved user-facing disclosure flow and provider privacy review
-are in place.
+extraction is handled by the disconnected CV-011 service described below. Do
+not send real CV data to an external provider until the approved user-facing
+disclosure flow and provider privacy review are in place.
+
+### Structured extraction service
+
+`backend.app.structured_extraction.extract_candidates` accepts CV-009's
+extracted text and language, plus a provider-neutral `TextGenerator`. It is
+not called by `POST /api/imports` and does not mutate career or session state.
+The model returns strict JSON containing partial category data and exact
+source excerpts; the service validates category fields and source substrings,
+then builds pending candidate envelopes and provenance with server-generated
+IDs and timestamps. Provenance accepts `en`, `ru`, or `und`. Invalid
+structural output receives at most one corrective provider call; semantic
+validation findings, timeouts, rate limits, and configuration/authentication
+errors are not retried. Achievement evidence and Employment relationships are
+not inferred, and skill values are preserved verbatim.
+
+Run the structured extraction tests with the backend suite:
+
+```powershell
+.\.venv\Scripts\python -m pytest backend\tests\test_structured_extraction.py -W error
+```
 
 ## Project Structure
 
