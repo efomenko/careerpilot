@@ -20,6 +20,7 @@ import {
 import { clearFieldError, showFieldError } from "./feedback.js";
 import { validateRequired } from "./validation.js";
 import { createCvImportController } from "./cv-import.js";
+import { createCvReviewController } from "./cv-review.js";
 
 const appStatus = document.querySelector("#app-status");
 const persistenceStatus = document.querySelector("#persistence-status");
@@ -103,6 +104,7 @@ const pageTitle = document.querySelector("#page-title");
 const navigationLinks = document.querySelectorAll("[data-view]");
 const pageViews = document.querySelectorAll("[data-page-view]");
 const cvImport = createCvImportController({ document });
+const cvReview = createCvReviewController({ document, persistence: careerPersistence });
 window.addEventListener("pagehide", cvImport.reset);
 const dashboardSummaryError = document.querySelector("#dashboard-summary-error");
 const dashboardJobCount = document.querySelector("#dashboard-job-count");
@@ -399,6 +401,11 @@ const views = {
     title: "Extract your CV text.",
     status: "Select a CV for local text extraction."
   },
+  "cv-review": {
+    label: "CV Review",
+    title: "Review your CV candidates.",
+    status: "Review existing local import sessions."
+  },
   achievements: {
     label: "Achievements",
     title: "Make your achievements count.",
@@ -426,7 +433,7 @@ const navigation = createNavigationController({
   dialogManager,
   views,
   navigateTo,
-  isNavigationBlocked: mutationHandler.isPending
+  isNavigationBlocked: () => mutationHandler.isPending() || cvReview.isNavigationBlocked()
 });
 
 function openDialogWithNavigation(dialog, options) {
@@ -3275,6 +3282,16 @@ function navigateTo(viewName, { focusDestination = false } = {}) {
 
   if (viewName === "dashboard") {
     renderDashboard();
+  }
+  if (viewName === "profile") {
+    renderProfile();
+    renderEmploymentRecords();
+  }
+  if (viewName === "achievements") {
+    renderAchievementRecords();
+  }
+  if (viewName === "cv-review") {
+    cvReview.render();
   }
 
   if (viewName === "jobs") {

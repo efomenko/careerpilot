@@ -73,6 +73,26 @@ test("competing writers reject the stale attempt under the same lock", async () 
   assert.equal(f.getWrites(), 1);
 });
 
+test("refresh reads under coordination and does not publish an unavailable snapshot", async () => {
+  const f = fixture();
+  const writer = f.makeWriter();
+  const second = f.makeWriter();
+  await writer.write(0, (snapshot) => { snapshot.values.push("new"); return { snapshot }; });
+  assert.deepEqual(await second.refresh(), { status: "refreshed" });
+  assert.deepEqual(second.getSnapshot().values, ["new"]);
+  assert.deepEqual(second.getRevisions(), { snapshotRevision: 1, careerRevision: 1 });
+  const unavailable = f.makeWriter({ locks: null });
+  assert.equal((await unavailable.refresh()).status, "coordination-unavailable");
+  const failed = f.makeWriter({ storage: { load: () => ({ status: "corrupt" }), save: () => assert.fail() } });
+  const before = failed.getSnapshot();
+  assert.equal((await failed.refresh()).status, "read-failed");
+  assert.deepEqual(failed.getSnapshot(), before);
+  const removed = f.makeWriter({ storage: { load: () => ({ status: "missing" }), save: () => assert.fail() } });
+  assert.equal((await removed.refresh()).status, "read-failed");
+  assert.deepEqual(removed.getSnapshot(), before);
+  assert.equal(f.getWrites(), 1);
+});
+
 test("unavailable locks and failed writes leave state unchanged", async () => {
   const f = fixture();
   const unavailable = f.makeWriter({ locks: null });

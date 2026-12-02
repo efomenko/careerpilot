@@ -416,3 +416,61 @@ test("stale receipt decision cannot change published state or stored bytes", asy
   assert.deepEqual(stale.state.getSnapshot(), before);
   assert.equal(context.bytes(), bytes);
 });
+
+test("reviewed merge is bound to the displayed target and career revision under the writer lock", async () => {
+  const context = receiptPersistence();
+  const { persistence } = context;
+  const state = persistence.state;
+  await state.addEmploymentRecord(candidate().reviewedData, { id: "employment", createdAt: start });
+  await prepareReview(state);
+  const decision = { candidateId: "candidate", action: "merge", targetRecordId: "employment",
+    fieldChoices: { roleTitle: "reviewed" } };
+  const displayed = { target: state.getEmploymentRecords()[0], careerRevision: persistence.getRevisions().careerRevision };
+  await state.updateEmploymentRecord("employment", { ...candidate().reviewedData, roleTitle: "Changed" }, later);
+  const before = context.bytes();
+  await assert.rejects(persistence.decideReviewedImportMerge("session", decision, later, {}, displayed),
+    (error) => error.status === "stale-review");
+  assert.equal(context.bytes(), before);
+  const current = state.getEmploymentRecords()[0];
+  await assert.rejects(persistence.decideReviewedImportMerge("session", decision, later, {},
+    { target: displayed.target, careerRevision: persistence.getRevisions().careerRevision }),
+  (error) => error.status === "stale-review");
+  await persistence.decideReviewedImportMerge("session", decision, later, {},
+    { target: current, careerRevision: persistence.getRevisions().careerRevision });
+  assert.deepEqual(state.getSnapshot().import.approvalReceipts[0].target.record, current);
+});
+
+test("stale review refreshes from storage without writing and requires a new comparison", async () => {
+  const context = receiptPersistence();
+  const first = context.persistence;
+  await first.state.addEmploymentRecord(candidate().reviewedData, { id: "employment", createdAt: start });
+  await prepareReview(first.state);
+  const second = createCareerPersistence(context.storage, context.options);
+  const displayed = { target: second.state.getEmploymentRecords()[0], careerRevision: second.getRevisions().careerRevision };
+  const decision = { candidateId: "candidate", action: "merge", targetRecordId: "employment", fieldChoices: {} };
+  await first.state.updateEmploymentRecord("employment", { ...candidate().reviewedData, roleTitle: "Changed" }, later);
+  const bytes = context.bytes();
+  await assert.rejects(second.decideReviewedImportMerge("session", decision, later, {}, displayed),
+    (error) => error.status === "stale");
+  assert.deepEqual(await second.refreshReviewSnapshot(), { status: "refreshed" });
+  assert.equal(context.bytes(), bytes);
+  await assert.rejects(second.decideReviewedImportMerge("session", decision, later, {}, displayed),
+    (error) => error.status === "stale-review");
+  assert.equal(context.bytes(), bytes);
+  assert.equal(second.state.getEmploymentRecords()[0].roleTitle, "Changed");
+});
+
+test("reviewed merge rejects a changed career revision even when its target is unchanged", async () => {
+  const { persistence, bytes } = receiptPersistence();
+  await persistence.state.addEmploymentRecord(candidate().reviewedData, { id: "employment", createdAt: start });
+  await prepareReview(persistence.state);
+  const displayed = { target: persistence.state.getEmploymentRecords()[0], careerRevision: persistence.getRevisions().careerRevision };
+  await persistence.state.createProfile({ fullName: "Example", headline: "", summary: "", skills: [] },
+    { id: "profile", createdAt: later });
+  const before = bytes();
+  await assert.rejects(persistence.decideReviewedImportMerge("session", {
+    candidateId: "candidate", action: "merge", targetRecordId: "employment", fieldChoices: {}
+  }, later, {}, displayed), (error) => error.status === "stale-review");
+  assert.equal(bytes(), before);
+  assert.deepEqual(persistence.state.getSnapshot().import.approvalReceipts, []);
+});

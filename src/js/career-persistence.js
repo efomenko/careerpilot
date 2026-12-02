@@ -1,6 +1,6 @@
 import { createCareerState } from "./career-state.js";
 import { createCareerStorage } from "./career-storage.js";
-import { createSnapshotWriter } from "./snapshot-writer.js";
+import { createSnapshotWriter, equalJson } from "./snapshot-writer.js";
 import { validateApprovalReceipt } from "./approval-receipt.js";
 import { findCompletedImport, prepareApprovedImport } from "./approved-import.js";
 
@@ -16,6 +16,18 @@ const mutationMethods = new Set([
 ]);
 
 const careerFields = ["profile", "employmentRecords", "achievementRecords", "educationRecords", "certificationRecords"];
+
+function mergeTarget(snapshot, category, id) {
+  const collections = {
+    employment: snapshot.employmentRecords,
+    achievement: snapshot.achievementRecords,
+    education: snapshot.educationRecords,
+    certification: snapshot.certificationRecords
+  };
+  const records = category === "profile" || category === "skill"
+    ? [snapshot.profile].filter(Boolean) : collections[category];
+  return records?.find((record) => record.id === id) ?? null;
+}
 
 function careerData(snapshot) {
   return Object.fromEntries(careerFields.map((key) => [key, snapshot[key]]));
@@ -206,7 +218,22 @@ export function createCareerPersistence(
         if (method === "restoreSnapshot") staged.restoreSnapshot(args[0]);
         else {
           staged.restoreSnapshot(snapshot);
-          value = staged[method](...args);
+          if (method === "decideReviewedImportMerge") {
+            const [sessionId, decision, at, options, displayed] = args;
+            const session = staged.getImportSession(sessionId);
+            const candidate = session.candidates.find((item) => item.id === decision.candidateId);
+            const target = candidate && mergeTarget(snapshot, candidate.category, decision.targetRecordId);
+            if (decision.action !== "merge" || !candidate || !target
+              || !displayed || displayed.careerRevision !== writer.getRevisions().careerRevision
+              || !equalJson(target, displayed.target)) {
+              const error = new Error("The displayed merge comparison is stale.");
+              error.status = "stale-review";
+              throw error;
+            }
+            value = staged.decideImportCandidate(sessionId, decision, at, options);
+          } else {
+            value = staged[method](...args);
+          }
         }
         let next;
         try {
@@ -215,7 +242,8 @@ export function createCareerPersistence(
           stagingSnapshotFailed = true;
           throw error;
         }
-        updateApprovalReceipts(next, method, args, value, writer.getRevisions().careerRevision);
+        updateApprovalReceipts(next, method === "decideReviewedImportMerge" ? "decideImportCandidate" : method,
+          args, value, writer.getRevisions().careerRevision);
         return { snapshot: next, result: value };
       });
     } catch (error) {
@@ -290,6 +318,11 @@ export function createCareerPersistence(
   return {
     state: publicState,
     commitApprovedImport,
+    decideReviewedImportMerge: (...args) => startMutation("decideReviewedImportMerge", args),
+    async refreshReviewSnapshot() {
+      if (status.persistentWarning) return { status: "writes-disabled" };
+      return writer.refresh();
+    },
     getRevisions: () => writer.getRevisions(),
     getOperationOutcome(operation) {
       return operationOutcomes.get(operation) ?? Promise.resolve("invalid-operation");

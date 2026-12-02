@@ -1,6 +1,6 @@
 const LOCK_NAME = "careerpilot.snapshot";
 
-function equalJson(left, right) {
+export function equalJson(left, right) {
   if (Object.is(left, right)) return true;
   if (left === null || right === null || typeof left !== "object" || typeof right !== "object") return false;
   if (Array.isArray(left) !== Array.isArray(right)) return false;
@@ -48,6 +48,34 @@ export function createSnapshotWriter({
     },
     getRevisions() {
       return { snapshotRevision: publishedSnapshotRevision, careerRevision: publishedCareerRevision };
+    },
+    async refresh() {
+      if (secureContext !== true || !locks || typeof locks.request !== "function") {
+        return { status: "coordination-unavailable" };
+      }
+      let callbackStarted = false;
+      try {
+        return await locks.request(LOCK_NAME, { mode: "exclusive" }, async () => {
+          callbackStarted = true;
+          const current = await storage.load();
+          if (!current || current.status !== "loaded" || current.writesDisabled
+            || ![current.snapshotRevision, current.careerRevision].every(
+              (revision) => Number.isSafeInteger(revision) && revision >= 0
+            ) || current.careerRevision > current.snapshotRevision
+            || current.snapshotRevision < publishedSnapshotRevision
+            || current.careerRevision < publishedCareerRevision) {
+            return { status: "read-failed" };
+          }
+          const snapshot = copySnapshot(current.snapshot);
+          publishedSnapshot = snapshot;
+          publishedSnapshotRevision = current.snapshotRevision;
+          publishedCareerRevision = current.careerRevision;
+          return { status: "refreshed" };
+        });
+      } catch (error) {
+        if (callbackStarted) throw error;
+        return { status: "coordination-failed" };
+      }
     },
     async write(expectedRevision, prepare, { findCompleted } = {}) {
       if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {

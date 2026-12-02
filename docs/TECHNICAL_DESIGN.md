@@ -1359,4 +1359,16 @@ optional `dismissedDuplicateTargetIds` array so refresh does not restore them.
 A reviewed-data edit clears those IDs, recomputes validation and suggestions,
 marks changed supporting provenance `needs_review`, resets the candidate to
 pending, and invalidates its decision and receipt. Suggestion presentation is
-reserved for CV-014; CV-012 makes no backend or LLM calls.
+handled by CV-014; CV-012 makes no backend or LLM calls.
+
+CV-014 reviews existing persisted sessions only. Its field editors preserve
+untouched values; dates, booleans, lists and metrics use JSON input. Merge
+comparison uses exact stored values. Missing or empty reviewed values leave
+the target unchanged; nonempty values fill empty targets, while differing
+nonempty values require an explicit choice. Arrays are not combined. Skill
+merges require an explicit choice and `existing` requires an exact string.
+The persistence API `decideReviewedImportMerge` checks the displayed target
+and career revision under the snapshot lock before recording a decision and
+receipt. On a stale comparison the UI refreshes the coordinated snapshot,
+discards prior conflict choices and requires renewed confirmation. The screen
+does not create sessions, execute imports, or call the backend or an LLM.

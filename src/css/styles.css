@@ -45,6 +45,8 @@ a {
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
 .cv-import-text:focus-visible {
   outline: 3px solid #5140bd;
   outline-offset: 3px;
@@ -76,6 +78,38 @@ input:focus-visible,
   border: 1px solid var(--color-border);
   border-radius: 8px;
   font: inherit;
+}
+
+.cv-review-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cv-review-view label {
+  display: block;
+  margin: 12px 0;
+}
+
+.cv-review-view textarea {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  font: inherit;
+}
+
+.cv-review-view fieldset {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cv-review-view p {
+  overflow-wrap: anywhere;
+}
+
+.cv-review-view button,
+.cv-review-view select {
+  max-width: 100%;
 }
 
 .app-shell {

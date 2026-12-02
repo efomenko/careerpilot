@@ -42,6 +42,10 @@
           <span class="nav-icon" aria-hidden="true">↑</span>
           <span>CV Import</span>
         </a>
+        <a class="nav-link" href="#cv-review" data-view="cv-review">
+          <span class="nav-icon" aria-hidden="true">✓</span>
+          <span>CV Review</span>
+        </a>
         <a class="nav-link" href="#achievements" data-view="achievements">
           <span class="nav-icon" aria-hidden="true">✦</span>
           <span>Achievements</span>
@@ -1282,6 +1286,15 @@
               <p>Language: <span id="cv-import-language"></span></p>
               <pre id="cv-import-text" class="cv-import-text" tabindex="0" aria-label="Read-only extracted text"></pre>
             </div>
+          </div>
+        </section>
+
+        <section class="cv-review-view" data-page-view="cv-review" aria-labelledby="cv-review-title" hidden>
+          <div class="placeholder-card">
+            <h1 id="cv-review-title">Review CV candidates</h1>
+            <p>Review data and source excerpts are saved locally. Provenance records a source association; it does not verify a claim or Achievement.</p>
+            <p id="cv-review-message" role="status" aria-live="polite" aria-atomic="true"></p>
+            <div id="cv-review-content"></div>
           </div>
         </section>
 
