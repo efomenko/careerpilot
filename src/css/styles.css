@@ -43,9 +43,39 @@ a {
 
 /* Keep keyboard focus visible so users can tell which control is selected. */
 button:focus-visible,
-a:focus-visible {
+a:focus-visible,
+input:focus-visible,
+.cv-import-text:focus-visible {
   outline: 3px solid #5140bd;
   outline-offset: 3px;
+}
+
+.cv-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.cv-import-view input[type="file"] {
+  display: block;
+  max-width: 100%;
+  margin-top: 8px;
+}
+
+.cv-import-view progress {
+  width: min(100%, 360px);
+}
+
+.cv-import-text {
+  max-height: 28rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font: inherit;
 }
 
 .app-shell {

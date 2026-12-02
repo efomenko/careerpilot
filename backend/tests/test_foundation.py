@@ -22,6 +22,32 @@ def test_health(client):
     assert response.json() == {"status": "ok"}
 
 
+@pytest.mark.parametrize(
+    ("origin", "allowed"),
+    [
+        ("http://localhost:8000", True),
+        ("http://127.0.0.1:8000", True),
+        ("http://localhost:8001", False),
+        ("http://example.com", False),
+        ("null", False),
+    ],
+)
+def test_upload_cors_allows_only_documented_local_origins(client, origin, allowed):
+    preflight = client.options(
+        "/api/imports",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert preflight.status_code == (200 if allowed else 400)
+    assert preflight.headers.get("access-control-allow-origin") == (origin if allowed else None)
+    response = client.post("/api/imports", headers={"Origin": origin})
+    assert response.status_code == 400
+    assert response.headers.get("access-control-allow-origin") == (origin if allowed else None)
+
+
 @pytest.mark.parametrize("value", ["", "relative/private"])
 def test_invalid_relative_or_empty_configuration_is_sanitized(monkeypatch, value):
     monkeypatch.setenv("CAREERPILOT_TEMP_DIR", value)

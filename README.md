@@ -62,10 +62,10 @@ The initial application is intended to be a lightweight browser application.
 2. Start a static server. For example, with Python 3 installed:
 
    ```bash
-   py -m http.server 8000
+   py -m http.server 8000 --bind 127.0.0.1
    ```
 
-   On systems without the `py` launcher, use `python -m http.server 8000`.
+   On systems without the `py` launcher, use `python -m http.server 8000 --bind 127.0.0.1`.
 3. Open `http://localhost:8000/index.html` for the application shell or
    `http://localhost:8000/validation-demo.html` for the standalone CP-003
    validation and feedback harness.
@@ -107,6 +107,16 @@ $env:CAREERPILOT_TEMP_DIR = Join-Path $env:TEMP "careerpilot"
 
 Restart the backend after changing configuration. `GET /health` returns
 HTTP 200 with `{"status":"ok"}`.
+
+The CV Import screen sends one selected file to the local backend at
+`http://127.0.0.1:8001/api/imports` for text extraction only, not to an AI
+provider. The backend permits browser access only from
+`http://localhost:8000` and `http://127.0.0.1:8000`; other frontend origins
+are not configured. CORS controls browser response access, not authentication
+or access by non-browser clients. Run both servers locally using the commands
+above. The file and text preview remain in browser memory and are cleared on reset or
+leaving the page. A reset or navigation does not guarantee that backend
+processing stops or that temporary-file cleanup succeeds.
 
 `POST /api/imports` accepts multipart form data containing exactly one `file`
 part: a PDF (`application/pdf`) or DOCX

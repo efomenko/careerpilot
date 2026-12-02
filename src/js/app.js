@@ -19,6 +19,7 @@ import {
 } from "./achievement-mapping-ui-helpers.js";
 import { clearFieldError, showFieldError } from "./feedback.js";
 import { validateRequired } from "./validation.js";
+import { createCvImportController } from "./cv-import.js";
 
 const appStatus = document.querySelector("#app-status");
 const persistenceStatus = document.querySelector("#persistence-status");
@@ -101,6 +102,8 @@ const currentSection = document.querySelector("#current-section");
 const pageTitle = document.querySelector("#page-title");
 const navigationLinks = document.querySelectorAll("[data-view]");
 const pageViews = document.querySelectorAll("[data-page-view]");
+const cvImport = createCvImportController({ document });
+window.addEventListener("pagehide", cvImport.reset);
 const dashboardSummaryError = document.querySelector("#dashboard-summary-error");
 const dashboardJobCount = document.querySelector("#dashboard-job-count");
 const dashboardJobStatusCounts = document.querySelector("#dashboard-job-status-counts");
@@ -390,6 +393,11 @@ const views = {
     label: "Career Profile",
     title: "Your career story starts here.",
     status: "Your Career Profile is ready to edit."
+  },
+  "cv-import": {
+    label: "CV Import",
+    title: "Extract your CV text.",
+    status: "Select a CV for local text extraction."
   },
   achievements: {
     label: "Achievements",
@@ -3244,6 +3252,7 @@ function navigateTo(viewName, { focusDestination = false } = {}) {
   );
   if (viewChanged) {
     notifications.clearSuccess();
+    if (viewName !== "cv-import") cvImport.reset();
   }
 
   navigationLinks.forEach((link) => {

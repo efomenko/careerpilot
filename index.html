@@ -38,6 +38,10 @@
           <span class="nav-icon" aria-hidden="true">◎</span>
           <span>Career Profile</span>
         </a>
+        <a class="nav-link" href="#cv-import" data-view="cv-import">
+          <span class="nav-icon" aria-hidden="true">↑</span>
+          <span>CV Import</span>
+        </a>
         <a class="nav-link" href="#achievements" data-view="achievements">
           <span class="nav-icon" aria-hidden="true">✦</span>
           <span>Achievements</span>
@@ -1253,6 +1257,33 @@
             </button>
           </div>
         </dialog>
+
+        <section class="cv-import-view" data-page-view="cv-import" aria-labelledby="cv-import-title" hidden>
+          <div class="placeholder-card">
+            <p class="eyebrow">YOUR CAREER STORY</p>
+            <h1 id="cv-import-title">CV Import</h1>
+            <p>Select one PDF or DOCX, up to 10 MiB. Server-side validation remains authoritative.</p>
+            <p>Your file is sent to the local backend at 127.0.0.1:8001 for text extraction, not to an AI provider.</p>
+            <p>The backend attempts temporary-file cleanup after processing. Deletion failure or abrupt termination may leave a file; durable cleanup is not yet available.</p>
+            <form id="cv-import-form" novalidate>
+              <label for="cv-import-file">CV file</label>
+              <input id="cv-import-file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-describedby="cv-import-file-help">
+              <p id="cv-import-file-help">Choose one PDF or DOCX file, maximum 10 MiB.</p>
+              <p id="cv-import-error" class="profile-field-error" role="alert" hidden></p>
+              <div class="cv-import-actions">
+                <button class="profile-submit" id="cv-import-submit" type="submit">Extract text</button>
+                <button class="achievement-cancel" id="cv-import-reset" type="button">Reset</button>
+              </div>
+            </form>
+            <p id="cv-import-status" role="status" aria-live="polite" aria-atomic="true"></p>
+            <progress id="cv-import-progress" aria-label="Upload progress" max="100" hidden></progress>
+            <div id="cv-import-preview" hidden>
+              <h2>Extracted text</h2>
+              <p>Language: <span id="cv-import-language"></span></p>
+              <pre id="cv-import-text" class="cv-import-text" tabindex="0" aria-label="Read-only extracted text"></pre>
+            </div>
+          </div>
+        </section>
 
         <section
           class="placeholder-view"

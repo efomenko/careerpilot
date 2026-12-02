@@ -1,4 +1,5 @@
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -21,6 +22,13 @@ def create_app() -> FastAPI:
             return JSONResponse(
                 status_code=500, content={"detail": "Internal server error."}
             )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:8000", "http://127.0.0.1:8000"],
+        allow_methods=["POST"],
+        allow_headers=["Content-Type"],
+    )
 
     @app.get("/health")
     async def health():
