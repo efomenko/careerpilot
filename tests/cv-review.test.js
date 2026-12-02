@@ -428,6 +428,27 @@ test("all-skip requires confirmation and reports no changed records after reload
   assert.match(reloaded.root.textContent, /Candidate ID: skill; skip/);
 });
 
+test("completed report stays available after startup cleanup purges the session", async () => {
+  const context = await setup({ candidates: [candidate("skill")] });
+  await context.persistence.state.decideImportCandidate("session", { candidateId: "skill", action: "skip" }, start);
+  const f = fixture(context.persistence);
+  f.controller.render();
+  f.select("Review session ", "session");
+  await f.click("Review import");
+  await f.click("Confirm import");
+  const purge = createCareerPersistence(context.storage, context.options);
+  assert.equal((await purge.cleanupImportData({ now: () => start })).status, "cleaned");
+  assert.deepEqual(purge.state.getImportSessions(), []);
+  const reloaded = fixture(createCareerPersistence(context.storage, context.options));
+  reloaded.controller.render();
+  assert.doesNotMatch(reloaded.root.textContent, /No reviewable sessions/);
+  reloaded.select("Review session ", "session");
+  assert.match(reloaded.root.textContent, /Completed import/);
+  assert.match(reloaded.root.textContent, /Candidate ID: skill; skip/);
+  assert.match(reloaded.root.textContent, /next time CareerPilot runs/);
+  assert.doesNotMatch(reloaded.root.textContent, /cv\.pdf/);
+});
+
 test("confirmed mixed import displays stored report safely and survives reload", async () => {
   const injected = candidate("achievement");
   injected.id = "<img src=x>";

@@ -3383,6 +3383,12 @@ function initializeApp() {
   const initialView = views[requestedView] ? requestedView : "dashboard";
 
   navigateTo(initialView);
+  // Startup cleanup must not block the app if coordination is unavailable or slow.
+  void careerPersistence.cleanupImportData({ now: () => new Date().toISOString() }).then((result) => {
+    if (result.status !== "cleaned") return;
+    const reviewPage = [...pageViews].find((page) => page.dataset.pageView === "cv-review");
+    if (reviewPage && !reviewPage.hidden && !cvReview.isNavigationBlocked()) cvReview.render();
+  }, logPersistenceError);
 }
 
 navigation.start();

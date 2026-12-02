@@ -104,6 +104,7 @@ export function createCvReviewController({ document, persistence, createId, now 
     node("p", `Session ID: ${report.sessionId}`, root);
     node("p", `Completed: ${report.completedAt}`, root);
     if (!report.records.length) node("p", "No career records changed.", root);
+    node("p", "Candidate and review data for this session is removed from this browser the next time CareerPilot runs. This report is kept.", root);
     for (const record of report.records) {
       node("p", `Candidate ID: ${record.candidateId}; ${record.action}; Record ID: ${record.recordId}`, root);
     }
@@ -471,17 +472,23 @@ export function createCvReviewController({ document, persistence, createId, now 
       return;
     }
     let sessions;
+    let purged = [];
     try {
       sessions = persistence.state.getImportSessions()
         .map((session) => persistence.state.getImportSession(session.id))
         .filter((session) => reviewable(session) || session.status === "import_completed");
+      const imported = persistence.state.getSnapshot().import;
+      const known = new Set(persistence.state.getImportSessions().map((session) => session.id));
+      purged = imported.completedBatches
+        .filter((entry) => entry?.type === "approved-import-v1" && typeof entry.sessionId === "string" && !known.has(entry.sessionId))
+        .map((entry) => entry.sessionId);
     }
     catch { node("p", "Review sessions could not be loaded. Check local storage and reload.", root); return; }
-    if (!sessions.length) {
+    if (!sessions.length && !purged.length) {
       node("p", "No reviewable sessions are available. Upload preview does not create review candidates.", root);
       return;
     }
-    if (!sessions.some((session) => session.id === sessionId)) {
+    if (!sessions.some((session) => session.id === sessionId) && !purged.includes(sessionId)) {
       sessionId = null;
       candidateId = null;
     }
@@ -490,6 +497,7 @@ export function createCvReviewController({ document, persistence, createId, now 
     node("option", "Choose a session", sessionSelect).value = "";
     for (const session of sessions) node("option", session.status === "import_completed"
       ? `Completed session ${session.id}` : `${session.sourceDocument.fileName} (${session.createdAt})`, sessionSelect).value = session.id;
+    for (const id of purged) node("option", `Completed session ${id}`, sessionSelect).value = id;
     sessionSelect.value = sessionId ?? "";
     sessionSelect.addEventListener("change", () => {
       if (guardDirty()) { sessionSelect.value = sessionId ?? ""; return; }
@@ -502,6 +510,16 @@ export function createCvReviewController({ document, persistence, createId, now 
       render("category");
     });
     if (!sessionId) return;
+    if (purged.includes(sessionId)) {
+      try {
+        const report = findCompletedImport(persistence.state.getSnapshot(), sessionId);
+        if (!report) throw new Error("Report unavailable.");
+        showReport(report);
+      } catch {
+        node("p", "The completed report is unavailable. Check local storage and reload.", root);
+      }
+      return;
+    }
     let session;
     try { session = persistence.state.getImportSession(sessionId); }
     catch { node("p", "This session is invalid or unavailable. Check local storage.", root); return; }
@@ -523,7 +541,7 @@ export function createCvReviewController({ document, persistence, createId, now 
       if (focus === "category") start.focus();
       return;
     }
-    node("p", "Review decisions are saved locally. Partial review does not permit import.", root);
+    node("p", "Review decisions are saved locally. Partial review does not permit import. Review data is removed from this browser the next time CareerPilot runs after the seven-day approval window ends or the import is completed; nothing is deleted while the app is closed.", root);
     if (renderImportAction(session)) return;
     const categories = node("div", undefined, root);
     categories.className = "cv-review-categories";

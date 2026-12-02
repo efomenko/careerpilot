@@ -3,6 +3,7 @@ import { createCareerStorage } from "./career-storage.js";
 import { createSnapshotWriter, equalJson } from "./snapshot-writer.js";
 import { validateApprovalReceipt } from "./approval-receipt.js";
 import { findCompletedImport, prepareApprovedImport } from "./approved-import.js";
+import { cleanupImportData as cleanupImport } from "./import-cleanup.js";
 
 const mutationMethods = new Set([
   "createProfile", "updateProfile", "addEmploymentRecord", "updateEmploymentRecord",
@@ -315,9 +316,34 @@ export function createCareerPersistence(
       return { sessionId, status: "failed", reason: error.code, ...error.details };
     }
   }
+  async function cleanupImportData({ now }) {
+    if (typeof now !== "function") throw new TypeError("Cleanup requires a clock.");
+    if (status.persistentWarning) return { status: "writes-disabled" };
+    let removed = { removedSessions: 0, removedReceipts: 0 };
+    let result;
+    try {
+      result = await writer.write(writer.getRevisions().snapshotRevision, (snapshot) => {
+        const next = copySnapshot(snapshot);
+        removed = cleanupImport(next, now());
+        return { snapshot: next, result: removed };
+      });
+    } catch {
+      result = { status: "error" };
+    }
+    if (result.status === "saved" || result.status === "unchanged") {
+      return { status: result.status === "saved" ? "cleaned" : "unchanged", ...result.result };
+    }
+    status = { ...status, transientWarning: {
+      kind: "cleanup-failed",
+      message: "Expired import data could not be cleaned up. Cleanup will be retried the next time the application runs."
+    } };
+    notifyStatus();
+    return { status: "failed", reason: result.status };
+  }
   return {
     state: publicState,
     commitApprovedImport,
+    cleanupImportData,
     decideReviewedImportMerge: (...args) => startMutation("decideReviewedImportMerge", args),
     async refreshReviewSnapshot() {
       if (status.persistentWarning) return { status: "writes-disabled" };

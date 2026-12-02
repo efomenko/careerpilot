@@ -1,3 +1,6 @@
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -5,13 +8,25 @@ from starlette.concurrency import run_in_threadpool
 
 from .config import load_settings
 from .extraction import ImportErrorResponse, extract
-from .temp_storage import TemporaryStorage
+from .temp_storage import OrphanSweepResult, TemporaryStorage, sweep_orphans
 from .upload import receive_upload
 
 
 def create_app() -> FastAPI:
     settings = load_settings()
-    app = FastAPI()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        try:
+            app.state.orphan_sweep = await run_in_threadpool(sweep_orphans, settings)
+        except Exception:
+            app.state.orphan_sweep = OrphanSweepResult("failed")
+            logging.getLogger("careerpilot.cleanup").warning(
+                "Temporary-file orphan sweep failed; it will be retried at a later startup."
+            )
+        yield
+
+    app = FastAPI(lifespan=lifespan)
     app.state.settings = settings
 
     @app.middleware("http")

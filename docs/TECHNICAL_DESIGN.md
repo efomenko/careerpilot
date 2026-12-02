@@ -1005,9 +1005,9 @@ tracking. Snapshot collections remain opaque on load; individual sessions are
 validated when accessed or changed.
 
 Explicit expiry marks the session expired and blocks subsequent edits while
-retaining candidates, provenance, and decisions. Removal of temporary data
-and other expiry cleanup are deferred to CV-016; this state API neither
-deletes backend files nor commits approved records.
+retaining candidates, provenance, and decisions until startup cleanup removes
+them (Section 16.9). This state API neither deletes backend files nor commits
+approved records.
 
 ### 16.5 Field-level provenance and structured dates
 
@@ -1205,7 +1205,7 @@ require renewed review; the transaction does not alter the receipt. Merge
 choices must match the same comparison used by CV-014 against the bound target,
 including exact-string skill choices and nonempty-field conflict choices.
 Historical incomplete choices require a new decision. Expired-session cleanup
-remains future work.
+is described in Section 16.9.
 Historical completed batches and reports remain opaque on v5 migration.
 
 ### 16.7 Atomic import transaction, revisions, and idempotency
@@ -1298,16 +1298,45 @@ provide compare-and-swap, and storage events cannot prevent competing writes.
 ### 16.9 Backend files, expiry, failure, and recovery
 
 The original CV is temporary backend input, not a career record and not a
-localStorage value. Delete it after successful processing and no later than
-24 hours after upload. The operational response if deletion fails remains
-open and must be explicitly designed and tested. Backend validation and
+localStorage value. The request deletes its temporary file in `finally`; a
+failed deletion is never reported as a successful extraction. The browser does
+not control or verify backend file deletion, and backend files are not linked
+to browser sessions. At backend startup, `sweep_orphans`
+(`backend/app/temp_storage.py`) deletes only regular, non-symlink files in the
+configured temporary directory whose names match the server-generated pattern
+`[0-9a-f]{64}.tmp` and whose modification time is at least 24 hours old. The
+age only makes a file eligible at a later startup; it is not a deletion
+deadline, and nothing is deleted while the backend is not running. A missing
+directory is not an error. Sweep failures (unavailable directory or a failed
+deletion) emit a metadata-only warning (counts and exception class names, no
+paths or file names), are not reported as success, do not block startup, and
+are retried at a later startup. Backend validation and
 parsing failures are surfaced as failed attempts; retry in the same session
 records a distinct attempt and preserves reviewed candidates.
 
-At seven-day session expiry, remove temporary candidates, unapproved
-provenance, and pending decisions. Keep approved career records and their
-provenance. Completed sessions retain only the minimal report. Any cleanup
-must preserve this boundary and must not delete approved career data.
+A session expires exactly seven days after creation; approval is invalid at or
+after `expiresAt`. This is a validity boundary, not a deletion deadline. Browser
+cleanup (`cleanupImportData` in `src/js/import-cleanup.js`, run by
+`createCareerPersistence().cleanupImportData` at application startup) executes
+only when the application next runs. It uses the same exclusive Web Lock,
+revisioned write path, and validation as other writes. It:
+
+- removes unfinished sessions at or after `expiresAt` with their candidates,
+  reviewed data, unapproved provenance, excerpts, decisions, and receipts;
+- removes completed sessions entirely, including source file names and
+  candidate content, once their completion marker and stored report exist. The
+  marker (`completedBatches`) and report (`importReports`) are the minimal
+  completed reference; `findCompletedImport` accepts a completed marker with no
+  session, so reports, reload display, and idempotent retries keep working;
+- removes receipts whose session is gone, expired, or completed;
+- never changes career records, their provenance, or verification state, and
+  does not advance `careerRevision`. It advances only `snapshotRevision`, and
+  only when something was removed, so a second run writes nothing.
+
+If coordination is unavailable or the write fails or is stale, the prior
+snapshot stays authoritative, nothing partial is published, a sanitized
+`cleanup-failed` warning is shown, and cleanup is retried only at a later
+application run. The snapshot schema version is unchanged.
 
 For import and ordinary coordinated mutations, validation or preparation
 failure occurs before persistence and does not publish state. A failed
@@ -1391,5 +1420,6 @@ refresh fails, continuing requires a reload. After a successful commit or an
 idempotent retry it refreshes before permitting further actions. If that
 refresh fails, the stored report is shown and further actions require a
 reload. Completed sessions can be selected again to display their minimal
-stored report. Completion does not imply removal of session data or temporary
-files; cleanup remains CV-016.
+stored report. Completion does not delete session data immediately; the next
+startup cleanup (Section 16.9) removes the completed session, keeping only the
+report and marker, and the report remains selectable afterward.

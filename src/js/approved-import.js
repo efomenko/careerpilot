@@ -56,8 +56,8 @@ export function findCompletedImport(snapshot, sessionId) {
     const reports = snapshot.import.importReports.filter((entry) => entry?.type === "approved-import-v1" && entry.sessionId === sessionId);
     const report = reports[0];
     const sessions = snapshot.import.sessions.filter((entry) => entry?.id === sessionId);
-    if (Object.keys(prior[0]).length !== 2 || reports.length !== 1 || sessions.length !== 1
-      || sessions[0].status !== "import_completed"
+    if (Object.keys(prior[0]).length !== 2 || reports.length !== 1 || sessions.length > 1
+      || (sessions.length === 1 && sessions[0].status !== "import_completed")
       || Object.keys(report).length !== 6 || report.status !== "completed" || !isUtcTimestamp(report.completedAt)
       || !Array.isArray(report.records) || !Array.isArray(report.skippedCandidateIds)
       || !report.skippedCandidateIds.every((id) => typeof id === "string" && id.trim())

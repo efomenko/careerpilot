@@ -1,12 +1,75 @@
+import logging
 import os
 import re
 import secrets
+import stat
+import time
+from dataclasses import dataclass
 
 from .config import ConfigurationError, Settings, validate_temp_dir
+
+ORPHAN_MIN_AGE_SECONDS = 24 * 60 * 60
+_TEMP_NAME = re.compile(r"[0-9a-f]{64}\.tmp")
+_logger = logging.getLogger("careerpilot.cleanup")
 
 
 class TemporaryStorageError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class OrphanSweepResult:
+    status: str  # "completed", "completed-with-failures" or "failed"
+    deleted: int = 0
+    failed: int = 0
+
+
+def sweep_orphans(settings: Settings, now: float | None = None) -> OrphanSweepResult:
+    """Delete old server-generated temporary files left by earlier runs.
+
+    Only regular, non-symlink files named like TemporaryStorage output and at
+    least 24 hours old are removed. Files merely become eligible at a startup;
+    this is not a deletion deadline. Logs carry counts and error class names only.
+    """
+    current = time.time() if now is None else now
+    deleted = 0
+    failed = 0
+    try:
+        directory = validate_temp_dir(str(settings.temp_dir))
+        try:
+            with os.scandir(directory) as scan:
+                entries = list(scan)
+        except FileNotFoundError:
+            return OrphanSweepResult("completed")
+        for entry in entries:
+            try:
+                if _TEMP_NAME.fullmatch(entry.name) is None:
+                    continue
+                info = os.lstat(entry.path)
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                if current - info.st_mtime < ORPHAN_MIN_AGE_SECONDS:
+                    continue
+                os.unlink(entry.path)
+                deleted += 1
+            except FileNotFoundError:
+                continue
+            except OSError:
+                failed += 1
+    except (ConfigurationError, OSError) as error:
+        _logger.warning(
+            "Temporary-file orphan sweep failed; it will be retried at a later startup.",
+            extra={"error_type": type(error).__name__},
+        )
+        return OrphanSweepResult("failed", deleted, failed)
+    if failed:
+        _logger.warning(
+            "Temporary-file orphan sweep could not delete %d eligible file(s); "
+            "they will be retried at a later startup.",
+            failed,
+        )
+        return OrphanSweepResult("completed-with-failures", deleted, failed)
+    return OrphanSweepResult("completed", deleted, 0)
 
 
 class TemporaryStorage:
