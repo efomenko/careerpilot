@@ -6,6 +6,8 @@ import { validateImportSession } from "./import-model.js";
 import { isUtcTimestamp } from "./model-validation.js";
 import { validateApprovalReceipt } from "./approval-receipt.js";
 import { hasAchievementContentChanged } from "./career-state.js";
+import { validateImportCandidateData } from "./import-candidate-validation.js";
+import { validMergeChoices } from "./import-merge-comparison.js";
 
 const specs = {
   profile: { fields: ["fullName", "headline", "summary", "skills"], create: createCareerProfile, validate: validateCareerProfile },
@@ -77,6 +79,7 @@ export function prepareApprovedImport(snapshot, { sessionId, expectedCareerRevis
   if (sessions.length !== 1 || !validateImportSession(sessions[0]).valid) fail("invalid-session", "Import session is missing, ambiguous or invalid.");
   const session = sessions[0];
   if (session.status !== "review_in_progress") fail("invalid-session", "Import session is not in review.");
+  if (!session.candidates.length) fail("pending-review", "An import requires at least one candidate.");
   const timestamp = now();
   if (!isUtcTimestamp(timestamp) || timestamp < session.lastActivityAt) fail("invalid-time", "Invalid import timestamp.");
   if (timestamp >= session.expiresAt) fail("expired", "Import approval has expired.");
@@ -112,9 +115,18 @@ export function prepareApprovedImport(snapshot, { sessionId, expectedCareerRevis
       || receipt.approvedAt > session.lastActivityAt || timestamp < receipt.approvedAt) {
       fail("stale-review", "Approval receipt no longer matches the review.");
     }
+    const validation = validateImportCandidateData(receipt.reviewed.category, receipt.reviewed.reviewedData,
+      receipt.reviewed.fieldProvenance, receipt.reviewed.validation);
+    if (!equal(validation, receipt.reviewed.validation) || validation.status === "invalid"
+      || (validation.status === "warning" && !receipt.acknowledgedWarnings)) {
+      fail("stale-review", "Candidate validation changed. Review the decision again.");
+    }
     if (decision.action === "merge") {
       const current = targetFor(snapshot, receipt.target.category, receipt.target.id);
       if (!current || !equal(current, receipt.target.record)) fail("stale-review", "Merge target changed or was deleted.");
+      if (!validMergeChoices(receipt.reviewed, receipt.target.record, decision.fieldChoices)) {
+        fail("stale-review", "Merge choices must be reviewed again.");
+      }
     }
     approved.push({ candidate, decision, receipt });
   }

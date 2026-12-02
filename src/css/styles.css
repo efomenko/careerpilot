@@ -22,7 +22,6 @@
 }
 
 html {
-  min-width: 320px;
   scroll-behavior: smooth;
 }
 
@@ -283,6 +282,11 @@ textarea:focus-visible,
   width: min(100%, 1240px);
   margin: 0 auto;
   padding: 38px 36px 28px;
+}
+
+/* Let long unbroken user-entered text wrap instead of widening the page. */
+.main-content :is(h1, h2, h3, h4, p, li, dt, dd, label, legend, span, a, strong, small, button) {
+  overflow-wrap: anywhere;
 }
 
 [hidden] {

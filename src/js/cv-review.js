@@ -1,13 +1,7 @@
-import { equalJson } from "./snapshot-writer.js";
+import { candidateFields as fields, getMergeComparison } from "./import-merge-comparison.js";
+import { findCompletedImport } from "./approved-import.js";
 
-const fields = {
-  profile: ["fullName", "headline", "summary", "skills"],
-  employment: ["employer", "roleTitle", "startDate", "endDate", "isCurrent", "responsibilities"],
-  education: ["institution", "qualification", "fieldOfStudy", "startDate", "endDate", "isCurrent"],
-  certification: ["name", "issuer", "issuedDate", "expirationDate", "credentialId", "credentialUrl"],
-  skill: ["value"],
-  achievement: ["title", "context", "contribution", "actions", "outcome", "potentialImpact", "metrics"]
-};
+export { getMergeComparison } from "./import-merge-comparison.js";
 const structured = new Set(["skills", "startDate", "endDate", "issuedDate", "expirationDate",
   "isCurrent", "responsibilities", "actions", "metrics"]);
 const collections = {
@@ -18,13 +12,6 @@ const labels = {
   profile: "Profile", employment: "Employment", education: "Education",
   certification: "Certification", skill: "Skills", achievement: "Achievements"
 };
-
-function present(value) {
-  return value !== undefined && value !== null
-    && (typeof value !== "string" || value.trim() !== "")
-    && (!Array.isArray(value) || value.length > 0)
-    && (typeof value !== "object" || Array.isArray(value) || Object.keys(value).length > 0);
-}
 
 function describe(value) {
   if (value === undefined) return "(not supplied)";
@@ -37,20 +24,7 @@ function fieldLabel(field) {
   return spaced[0].toUpperCase() + spaced.slice(1);
 }
 
-export function getMergeComparison(candidate, target) {
-  if (candidate.category === "skill") {
-    return [{ field: "skills", existing: target.skills, reviewed: candidate.reviewedData.value,
-      skill: true, exact: target.skills.includes(candidate.reviewedData.value) }];
-  }
-  return fields[candidate.category].filter((field) => present(candidate.reviewedData[field])
-    && !equalJson(candidate.reviewedData[field], target[field]))
-    .map((field) => ({
-      field, existing: target[field], reviewed: candidate.reviewedData[field],
-      conflict: present(target[field])
-    }));
-}
-
-export function createCvReviewController({ document, persistence, now = () => new Date().toISOString() }) {
+export function createCvReviewController({ document, persistence, createId, now = () => new Date().toISOString() }) {
   const root = document.querySelector("#cv-review-content");
   const message = document.querySelector("#cv-review-message");
   let sessionId = null;
@@ -64,6 +38,10 @@ export function createCvReviewController({ document, persistence, now = () => ne
   let currentCandidate = null;
   let editorValues = new Map();
   let choiceControls = new Map();
+  let confirming = false;
+  let confirmationRevisions = null;
+  let needsDecision = false;
+  let requiresReload = false;
 
   function node(tag, text, parent) {
     const element = document.createElement(tag);
@@ -102,6 +80,153 @@ export function createCvReviewController({ document, persistence, now = () => ne
     }
     if (error?.status === "save-failed") return "Saving failed. Check local storage and retry.";
     return "The review could not be saved. Check that the session is available and has not expired, then retry.";
+  }
+
+  function importFailure(reason) {
+    if (reason === "expired") return "This session has expired and cannot be imported.";
+    if (reason === "pending-review") return "Review every candidate before importing.";
+    if (reason === "stale-review" || reason === "merge-conflict" || reason === "invalid-session") {
+      return "An approval or merge choice needs review. Revalidate if needed and save a new decision before importing.";
+    }
+    if (reason === "coordination-unavailable" || reason === "coordination-failed") {
+      return "Import requires an available browser lock in a secure context. Check your browser before trying again.";
+    }
+    if (reason === "save-failed" || reason === "writes-disabled" || reason === "read-failed") {
+      return "Import could not be saved. Check local storage before trying again.";
+    }
+    return "Import could not be completed. Review the session and check local storage before trying again.";
+  }
+
+  function showReport(report) {
+    const heading = node("h2", "Completed import", root);
+    heading.tabIndex = -1;
+    heading.focus();
+    node("p", `Session ID: ${report.sessionId}`, root);
+    node("p", `Completed: ${report.completedAt}`, root);
+    if (!report.records.length) node("p", "No career records changed.", root);
+    for (const record of report.records) {
+      node("p", `Candidate ID: ${record.candidateId}; ${record.action}; Record ID: ${record.recordId}`, root);
+    }
+    for (const id of report.skippedCandidateIds) node("p", `Candidate ID: ${id}; skip`, root);
+  }
+
+  async function commit(session) {
+    if (pending || !confirming || !confirmationRevisions) return;
+    pending = true;
+    root.setAttribute("aria-busy", "true");
+    root.inert = true;
+    let completedReport = null;
+    try {
+      const report = await persistence.commitApprovedImport({
+        sessionId: session.id,
+        expectedSnapshotRevision: confirmationRevisions.snapshotRevision,
+        expectedCareerRevision: confirmationRevisions.careerRevision
+      }, { createId, now });
+      if (report.status === "completed") {
+        completedReport = report;
+        let refreshed = false;
+        try {
+          refreshed = (await persistence.refreshReviewSnapshot()).status === "refreshed";
+        } catch {
+          refreshed = false;
+        }
+        confirming = false;
+        confirmationRevisions = null;
+        root.inert = false;
+        if (!refreshed) {
+          requiresReload = true;
+          root.replaceChildren();
+          showReport(report);
+          notice("Import completed, but local state could not be refreshed. Reload before continuing.");
+          return;
+        }
+        render();
+        notice("Import completed.");
+        return;
+      }
+      confirming = false;
+      confirmationRevisions = null;
+      if (["stale", "stale-review", "merge-conflict", "invalid-session"].includes(report.reason)) {
+        if (report.reason !== "stale") needsDecision = true;
+        let refreshed = false;
+        try {
+          refreshed = (await persistence.refreshReviewSnapshot()).status === "refreshed";
+        } catch {
+          refreshed = false;
+        }
+        root.inert = false;
+        if (refreshed) {
+          render();
+          notice(report.reason === "stale"
+            ? "Data changed. The session was refreshed; review it before confirming again."
+            : importFailure(report.reason));
+        } else {
+          requiresReload = true;
+          root.replaceChildren();
+          node("p", "The session could not be refreshed. Reload before continuing.", root);
+          notice("Import was not completed. Reload before continuing.");
+        }
+        return;
+      }
+      root.inert = false;
+      render();
+      notice(importFailure(report.reason));
+    } catch {
+      root.inert = false;
+      confirming = false;
+      confirmationRevisions = null;
+      if (completedReport) {
+        requiresReload = true;
+        root.replaceChildren();
+        showReport(completedReport);
+        notice("Import completed, but the result could not be displayed normally. Reload before continuing.");
+      } else {
+        render();
+        notice("Import could not be completed. Check local storage and try again.");
+      }
+    } finally {
+      pending = false;
+      root.inert = false;
+      root.removeAttribute("aria-busy");
+    }
+  }
+
+  function renderImportAction(session) {
+    node("h2", "Import reviewed candidates", root);
+    if (!session.candidates.length) {
+      node("p", "This session has no candidates to import.", root);
+      return false;
+    }
+    const decisions = new Map(session.reviewDecisions.map((decision) => [decision.candidateId, decision]));
+    if (session.candidates.some((candidate) => {
+      const decision = decisions.get(candidate.id);
+      return !decision || ({ accepted: "add", merged: "merge", rejected: "skip" })[candidate.reviewStatus] !== decision.action;
+    })) {
+      node("p", "Review and decide every candidate before importing.", root);
+      return false;
+    }
+    if (needsDecision) {
+      node("p", "Save a new review decision before importing.", root);
+      return false;
+    }
+    const counts = { add: 0, merge: 0, skip: 0 };
+    for (const candidate of session.candidates) counts[decisions.get(candidate.id).action] += 1;
+    node("p", `Add: ${counts.add}; Merge: ${counts.merge}; Skip: ${counts.skip}`, root);
+    if (!counts.add && !counts.merge) node("p", "No career records will change.", root);
+    if (!confirming) {
+      button("Review import", root, () => {
+        if (guardDirty()) return;
+        confirmationRevisions = persistence.getRevisions();
+        confirming = true;
+        render();
+      });
+      return false;
+    }
+    node("p", `Confirm this import using snapshot revision ${confirmationRevisions.snapshotRevision} and career revision ${confirmationRevisions.careerRevision}.`, root);
+    const confirm = button("Confirm import", root, () => { void commit(session); });
+    button("Cancel import", root, () => { confirming = false; confirmationRevisions = null; render(); });
+    confirm.focus();
+    return true;
   }
 
   async function save(action, success, after) {
@@ -184,12 +309,20 @@ export function createCvReviewController({ document, persistence, now = () => ne
     for (const kind of ["errors", "warnings"]) {
       for (const finding of candidate.validation[kind]) node("p", `${kind === "errors" ? "Error" : "Warning"}: ${finding.message}`, root);
     }
+    if (needsDecision) {
+      button("Revalidate candidate", root, () => {
+        if (guardDirty()) return;
+        void save(() => persistence.state.updateImportCandidate(session.id, candidate.id,
+          candidate.reviewedData, candidate.validation, now()),
+        "Candidate revalidated. Review and decide it again.", () => { needsDecision = false; render(); });
+      });
+    }
     if (!candidate.reviewedData || typeof candidate.reviewedData !== "object" || Array.isArray(candidate.reviewedData)) {
       node("p", "This candidate has malformed review data and cannot be edited here.", root);
       showSources(candidate);
       button("Skip", root, () => {
         void save(() => persistence.state.decideImportCandidate(session.id, { candidateId: candidate.id, action: "skip" }, now()),
-          "Decision saved. No career data has been imported.", render);
+          "Decision saved. No career data has been imported.", () => { needsDecision = false; render(); });
       });
       return;
     }
@@ -259,7 +392,7 @@ export function createCvReviewController({ document, persistence, now = () => ne
         return;
       }
       void save(() => persistence.state.decideImportCandidate(session.id, { candidateId: candidate.id, action }, now(), options()),
-        "Decision saved. No career data has been imported.", render);
+        "Decision saved. No career data has been imported.", () => { needsDecision = false; render(); });
     };
     button("Add", root, () => decide("add"));
     button("Skip", root, () => decide("skip"));
@@ -292,6 +425,7 @@ export function createCvReviewController({ document, persistence, now = () => ne
       root.inert = true;
       try {
         await persistence.decideReviewedImportMerge(session.id, decision, now(), options(), displayed);
+        needsDecision = false;
         notice("Merge decision saved. No career data has been imported.");
         root.inert = false;
         render();
@@ -328,6 +462,7 @@ export function createCvReviewController({ document, persistence, now = () => ne
   }
 
   function render(focus = "candidate") {
+    if (requiresReload) return;
     root.replaceChildren();
     targetSelect = null;
     displayed = null;
@@ -338,7 +473,8 @@ export function createCvReviewController({ document, persistence, now = () => ne
     let sessions;
     try {
       sessions = persistence.state.getImportSessions()
-        .map((session) => persistence.state.getImportSession(session.id)).filter(reviewable);
+        .map((session) => persistence.state.getImportSession(session.id))
+        .filter((session) => reviewable(session) || session.status === "import_completed");
     }
     catch { node("p", "Review sessions could not be loaded. Check local storage and reload.", root); return; }
     if (!sessions.length) {
@@ -352,12 +488,16 @@ export function createCvReviewController({ document, persistence, now = () => ne
     const sessionLabel = node("label", "Review session ", root);
     const sessionSelect = node("select", undefined, sessionLabel);
     node("option", "Choose a session", sessionSelect).value = "";
-    for (const session of sessions) node("option", `${session.sourceDocument.fileName} (${session.createdAt})`, sessionSelect).value = session.id;
+    for (const session of sessions) node("option", session.status === "import_completed"
+      ? `Completed session ${session.id}` : `${session.sourceDocument.fileName} (${session.createdAt})`, sessionSelect).value = session.id;
     sessionSelect.value = sessionId ?? "";
     sessionSelect.addEventListener("change", () => {
       if (guardDirty()) { sessionSelect.value = sessionId ?? ""; return; }
       sessionId = sessionSelect.value || null;
       candidateId = null;
+      confirming = false;
+      confirmationRevisions = null;
+      needsDecision = false;
       notice("");
       render("category");
     });
@@ -365,6 +505,16 @@ export function createCvReviewController({ document, persistence, now = () => ne
     let session;
     try { session = persistence.state.getImportSession(sessionId); }
     catch { node("p", "This session is invalid or unavailable. Check local storage.", root); return; }
+    if (session.status === "import_completed") {
+      try {
+        const report = findCompletedImport(persistence.state.getSnapshot(), session.id);
+        if (!report) throw new Error("Report unavailable.");
+        showReport(report);
+      } catch {
+        node("p", "The completed report is unavailable. Check local storage and reload.", root);
+      }
+      return;
+    }
     if (session.status === "ready_for_review") {
       const start = button("Start review", root, () => {
         void save(() => persistence.state.transitionImportSession(session.id, "review_in_progress", now()),
@@ -374,6 +524,7 @@ export function createCvReviewController({ document, persistence, now = () => ne
       return;
     }
     node("p", "Review decisions are saved locally. Partial review does not permit import.", root);
+    if (renderImportAction(session)) return;
     const categories = node("div", undefined, root);
     categories.className = "cv-review-categories";
     let activeCategoryButton;
@@ -405,5 +556,5 @@ export function createCvReviewController({ document, persistence, now = () => ne
     if (candidate) renderCandidate(candidate, session, focus === "candidate");
   }
 
-  return { render, isNavigationBlocked: () => pending || guardDirty() };
+  return { render, isNavigationBlocked: () => pending || requiresReload || guardDirty() };
 }

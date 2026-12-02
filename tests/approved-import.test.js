@@ -4,6 +4,7 @@ import { createCareerPersistence } from "../src/js/career-persistence.js";
 import { provenanceItem } from "./provenance-fixture.js";
 import { createEducationRecord } from "../src/js/education-model.js";
 import { createCertificationRecord } from "../src/js/certification-model.js";
+import { prepareApprovedImport } from "../src/js/approved-import.js";
 
 const start = "2025-04-20T14:30:00.000Z";
 const commitAt = "2025-04-20T15:00:00.000Z";
@@ -26,7 +27,7 @@ const candidateDefaults = {
   },
   skill: { value: "Skill" },
   achievement: {
-    title: "Achievement", context: "", contribution: "Contribution",
+    title: "Achievement", context: "", contribution: "Built",
     actions: [], outcome: "", potentialImpact: "", metrics: []
   }
 };
@@ -146,7 +147,7 @@ test("merges Employment, Achievement, Education and Certification without changi
     issuedDate: null, expirationDate: null }, { id: "certification", createdAt: start }));
   await state.restoreSnapshot(initial);
   const inputs = [
-    candidate("e", "employment", { roleTitle: "New" }),
+    candidate("e", "employment", { employer: "Firm", roleTitle: "New", startDate: null, isCurrent: false }),
     candidate("a", "achievement", { title: "New", contribution: "Changed" }),
     candidate("ed", "education", { qualification: "New" }),
     candidate("c", "certification", { name: "New" })
@@ -282,7 +283,8 @@ test("Achievement merges use the existing verification reset rule", async () => 
     await state.addAchievementRecord({ title: "Original", contribution: "Built" }, { id: "achievement", createdAt: start });
     if (status !== "unverified") await state.updateAchievementVerificationStatus("achievement", status, start);
     await review(state, [candidate("a", "achievement", { title })], [{
-      candidateId: "a", action: "merge", targetRecordId: "achievement", fieldChoices: { title: choice }
+      candidateId: "a", action: "merge", targetRecordId: "achievement",
+      fieldChoices: title === "Original" ? {} : { title: choice }
     }]);
     assert.equal((await commit(persistence)).status, "completed");
     const result = state.getAchievementRecords()[0];
@@ -313,8 +315,8 @@ test("failed save rolls back an Achievement merge and its staged verification re
 test("conflicting field choices on the same target abort without publishing or saving", async () => {
   for (const choices of [
     [{ title: "First" }, "reviewed", { title: "Second" }, "reviewed"],
-    [{ title: "Changed" }, "reviewed", { title: "Original" }, "existing"],
-    [{ title: "Original" }, "existing", { title: "Changed" }, "reviewed"]
+    [{ title: "Changed" }, "reviewed", { title: "Changed" }, "existing"],
+    [{ title: "Changed" }, "existing", { title: "Changed" }, "reviewed"]
   ]) {
     const context = setup();
     const state = context.persistence.state;
@@ -371,7 +373,7 @@ test("skill existing choice uses its approved target instead of earlier staged a
   const bytes = context.bytes();
   const revisions = context.persistence.getRevisions();
   const result = await commit(context.persistence);
-  assert.equal(result.reason, "invalid-mapping");
+  assert.equal(result.reason, "stale-review");
   assert.deepEqual(state.getSnapshot(), before);
   assert.deepEqual(context.persistence.getRevisions(), revisions);
   assert.equal(context.bytes(), bytes);
@@ -383,7 +385,7 @@ test("Profile merge removing an approved existing skill rolls back the transacti
   await state.createProfile({ fullName: "Name", headline: "", summary: "", skills: ["JS"] },
     { id: "profile", createdAt: start });
   await review(state, [
-    candidate("profile-candidate", "profile", { skills: ["Rust"] }),
+    candidate("profile-candidate", "profile", { fullName: "Name", skills: ["Rust"] }),
     candidate("skill-candidate", "skill", { value: "JS" })
   ], [
     { candidateId: "profile-candidate", action: "merge", targetRecordId: "profile", fieldChoices: { skills: "reviewed" } },
@@ -408,7 +410,7 @@ test("Profile merge retaining an approved existing skill commits both decisions"
   await state.createProfile({ fullName: "Name", headline: "", summary: "", skills: ["JS"] },
     { id: "profile", createdAt: start });
   await review(state, [
-    candidate("profile-candidate", "profile", { skills: ["Rust", "JS"] }),
+    candidate("profile-candidate", "profile", { fullName: "Name", skills: ["Rust", "JS"] }),
     candidate("skill-candidate", "skill", { value: "JS" })
   ], [
     { candidateId: "profile-candidate", action: "merge", targetRecordId: "profile", fieldChoices: { skills: "reviewed" } },
@@ -441,6 +443,95 @@ test("pending candidates block completion and remain reviewable", async () => {
   const report = await commit(context.persistence);
   assert.equal(report.status, "completed");
   assert.deepEqual(report.skippedCandidateIds, ["pending"]);
+});
+
+test("commit revalidates receipt data and findings without changing the saved review", async () => {
+  for (const scenario of ["invalid", "missing-source", "new-warning", "unacknowledged-warning"]) {
+    const context = setup();
+    const state = context.persistence.state;
+    const entry = ["invalid", "missing-source"].includes(scenario)
+      ? candidate("c", "skill", { value: "JS" })
+      : candidate("c", "profile", { fullName: "Name", skills: ["JS"] });
+    await review(state, [entry], [{ candidateId: "c", action: "add" }]);
+    const changed = state.getSnapshot();
+    const candidateData = changed.import.sessions[0].candidates[0];
+    const receipt = changed.import.approvalReceipts[0];
+    if (scenario === "invalid") {
+      candidateData.reviewedData.value = "";
+      receipt.reviewed.reviewedData.value = "";
+    } else if (scenario === "missing-source") {
+      delete candidateData.fieldProvenance.value;
+      delete receipt.reviewed.fieldProvenance.value;
+    } else if (scenario === "new-warning") {
+      candidateData.reviewedData.skills = [];
+      receipt.reviewed.reviewedData.skills = [];
+    } else {
+      const warning = { status: "warning", errors: [], warnings: [{ code: "external", message: "Review." }] };
+      candidateData.validation = warning;
+      receipt.reviewed.validation = warning;
+      receipt.acknowledgedWarnings = false;
+    }
+    if (scenario === "unacknowledged-warning") {
+      const before = structuredClone(changed);
+      assert.throws(() => prepareApprovedImport(changed, { sessionId: "session",
+        expectedCareerRevision: context.persistence.getRevisions().careerRevision,
+        careerRevision: context.persistence.getRevisions().careerRevision,
+        now: () => commitAt, createId: () => "new" }), { code: "stale-review" });
+      assert.deepEqual(changed, before);
+      continue;
+    }
+    await state.restoreSnapshot(changed);
+    const before = state.getSnapshot();
+    const bytes = context.bytes();
+    const revisions = context.persistence.getRevisions();
+    assert.equal((await commit(context.persistence)).reason, "stale-review", scenario);
+    assert.deepEqual(state.getSnapshot(), before, scenario);
+    assert.equal(context.bytes(), bytes, scenario);
+    assert.deepEqual(context.persistence.getRevisions(), revisions, scenario);
+  }
+});
+
+test("an empty review session cannot be committed", async () => {
+  const context = setup();
+  await review(context.persistence.state, [], []);
+  const before = context.bytes();
+  assert.equal((await commit(context.persistence)).reason, "pending-review");
+  assert.equal(context.bytes(), before);
+});
+
+test("historical incomplete merge choices require a new explicit decision", async () => {
+  const context = setup();
+  const state = context.persistence.state;
+  await state.addEmploymentRecord({ employer: "Firm", roleTitle: "Old", startDate: null,
+    endDate: null, isCurrent: false, responsibilities: [] }, { id: "employment", createdAt: start });
+  const entry = candidate("e", "employment", { employer: "Firm", roleTitle: "New", startDate: null,
+    endDate: null, isCurrent: false, responsibilities: [] });
+  await review(state, [entry], [{ candidateId: "e", action: "merge", targetRecordId: "employment", fieldChoices: {} }]);
+  const before = state.getSnapshot();
+  const bytes = context.bytes();
+  assert.equal((await commit(context.persistence)).reason, "stale-review");
+  assert.deepEqual(state.getSnapshot(), before);
+  assert.equal(context.bytes(), bytes);
+  const target = state.getEmploymentRecords()[0];
+  await context.persistence.decideReviewedImportMerge("session",
+    { candidateId: "e", action: "merge", targetRecordId: "employment", fieldChoices: { roleTitle: "reviewed" } },
+    commitAt, { acknowledgeWarnings: true }, { target, careerRevision: context.persistence.getRevisions().careerRevision });
+  assert.equal((await commit(context.persistence)).status, "completed");
+  assert.equal(state.getEmploymentRecords()[0].roleTitle, "New");
+});
+
+test("unexpected import errors do not expose sensitive exception contents to logging", async () => {
+  const context = setup();
+  await review(context.persistence.state, [candidate("c", "achievement", { title: "Result" })],
+    [{ candidateId: "c", action: "add" }]);
+  const logged = [];
+  const persistence = createCareerPersistence(context.storage, {
+    locks, secureContext: true, onUnexpectedError: (error) => logged.push(error.message)
+  });
+  const result = await commit(persistence, { createId: () => { throw new Error("private synthetic CV content"); } });
+  assert.equal(result.reason, "invalid-data");
+  assert.deepEqual(logged, ["Approved import operation failed."]);
+  assert.doesNotMatch(JSON.stringify(result), /private synthetic CV content/);
 });
 
 test("competing imports serialize under the shared lock and commit only once", async () => {

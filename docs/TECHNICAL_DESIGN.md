@@ -1198,7 +1198,14 @@ merge target. A missing or invalid target fails the decision without saving.
 Skipping, editing, or revalidating the candidate removes its receipt.
 Legacy decisions remain receiptless until a fresh decision is recorded.
 The import transaction checks existing receipts against current session data,
-career revision, target and expiry. Expired-session cleanup remains future work.
+career revision, target and expiry. At commit it reruns the canonical candidate
+validator against the receipt's reviewed data and provenance, preserving
+external findings. Changed findings, invalid data, or unacknowledged warnings
+require renewed review; the transaction does not alter the receipt. Merge
+choices must match the same comparison used by CV-014 against the bound target,
+including exact-string skill choices and nonempty-field conflict choices.
+Historical incomplete choices require a new decision. Expired-session cleanup
+remains future work.
 Historical completed batches and reports remain opaque on v5 migration.
 
 ### 16.7 Atomic import transaction, revisions, and idempotency
@@ -1255,7 +1262,9 @@ injected clock supplies one commit timestamp. The complete snapshot is
 validated and written once; only then is it published. Failure returns a
 failure report without changing stored bytes or published state.
 
-All candidates must have a review decision before the session can complete.
+All candidates must have a review decision before the session can complete;
+an empty session cannot be committed. All-skip sessions can complete without
+changing career records.
 For non-skill merges to the same target, explicit choices for the same field
 must select equal values (an `existing` choice selects the value captured at
 approval); differing selections reject the entire transaction. Disjoint or
@@ -1371,4 +1380,16 @@ The persistence API `decideReviewedImportMerge` checks the displayed target
 and career revision under the snapshot lock before recording a decision and
 receipt. On a stale comparison the UI refreshes the coordinated snapshot,
 discards prior conflict choices and requires renewed confirmation. The screen
-does not create sessions, execute imports, or call the backend or an LLM.
+does not create sessions or call the backend or an LLM.
+
+CV-015 offers a final confirmation for reviewable sessions with candidates and
+decisions for all candidates. It displays add, merge, and skip counts and the
+revisions bound to that confirmation, then calls the atomic transaction once.
+The user may explicitly revalidate a candidate and make a new decision after an
+approval fails. On stale state the screen refreshes and returns to review; if
+refresh fails, continuing requires a reload. After a successful commit or an
+idempotent retry it refreshes before permitting further actions. If that
+refresh fails, the stored report is shown and further actions require a
+reload. Completed sessions can be selected again to display their minimal
+stored report. Completion does not imply removal of session data or temporary
+files; cleanup remains CV-016.

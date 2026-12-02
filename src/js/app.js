@@ -104,7 +104,7 @@ const pageTitle = document.querySelector("#page-title");
 const navigationLinks = document.querySelectorAll("[data-view]");
 const pageViews = document.querySelectorAll("[data-page-view]");
 const cvImport = createCvImportController({ document });
-const cvReview = createCvReviewController({ document, persistence: careerPersistence });
+const cvReview = createCvReviewController({ document, persistence: careerPersistence, createId: createRecordId });
 window.addEventListener("pagehide", cvImport.reset);
 const dashboardSummaryError = document.querySelector("#dashboard-summary-error");
 const dashboardJobCount = document.querySelector("#dashboard-job-count");

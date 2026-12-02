@@ -72,7 +72,8 @@ function fixture(persistence, now = () => later) {
     createElement: (tag) => { const element = new Element(tag); element.ownerDocument = document; return element; },
     createTextNode: (text) => { const element = new Element("#text"); element.textContent = text; return element; }
   };
-  const controller = createCvReviewController({ document, persistence, now });
+  let nextId = 0;
+  const controller = createCvReviewController({ document, persistence, now, createId: () => `created-${++nextId}` });
   const find = (tag, text) => {
     const element = descendants(root).find((item) => item.tagName === tag && item._text === text);
     assert.ok(element, `Missing ${tag}: ${text}`);
@@ -392,4 +393,294 @@ test("navigation remains blocked until a review write finishes", async () => {
   release();
   while (delayedFixture.root.inert) await new Promise((resolve) => setTimeout(resolve, 1));
   assert.equal(delayedFixture.controller.isNavigationBlocked(), false);
+});
+
+test("empty and partially reviewed sessions cannot enter final confirmation", async () => {
+  for (const candidates of [[], [candidate("achievement")]]) {
+    const context = await setup({ candidates });
+    const f = fixture(context.persistence);
+    f.controller.render();
+    f.select("Review session ", "session");
+    assert.match(f.root.textContent, candidates.length ? /decide every candidate/ : /no candidates to import/);
+    assert.equal(descendants(f.root).some((item) => item._text === "Review import"), false);
+  }
+});
+
+test("all-skip requires confirmation and reports no changed records after reload", async () => {
+  const context = await setup({ candidates: [candidate("skill")] });
+  await context.persistence.state.decideImportCandidate("session", { candidateId: "skill", action: "skip" }, start);
+  const before = context.bytes();
+  const f = fixture(context.persistence);
+  f.controller.render();
+  f.select("Review session ", "session");
+  assert.match(f.root.textContent, /Add: 0; Merge: 0; Skip: 1/);
+  await f.click("Review import");
+  assert.equal(context.bytes(), before);
+  assert.match(f.root.textContent, /No career records will change/);
+  assert.equal(f.document.activeElement._text, "Confirm import");
+  await f.click("Confirm import");
+  assert.match(f.root.textContent, /No career records changed/);
+  assert.match(f.root.textContent, /Candidate ID: skill; skip/);
+  const reloaded = fixture(createCareerPersistence(context.storage, context.options));
+  reloaded.controller.render();
+  reloaded.select("Review session ", "session");
+  assert.match(reloaded.root.textContent, /Completed import/);
+  assert.match(reloaded.root.textContent, /Candidate ID: skill; skip/);
+});
+
+test("confirmed mixed import displays stored report safely and survives reload", async () => {
+  const injected = candidate("achievement");
+  injected.id = "<img src=x>";
+  const context = await setup({
+    candidates: [injected, candidate("employment"), candidate("skill")],
+    employment: { ...values.employment, roleTitle: "Old role" }
+  });
+  const state = context.persistence.state;
+  await state.decideImportCandidate("session", { candidateId: injected.id, action: "add" }, start);
+  await state.decideImportCandidate("session", { candidateId: "employment", action: "merge",
+    targetRecordId: "target", fieldChoices: { roleTitle: "reviewed" } }, start);
+  await state.decideImportCandidate("session", { candidateId: "skill", action: "skip" }, start);
+  const before = context.bytes();
+  const f = fixture(context.persistence);
+  f.controller.render();
+  f.select("Review session ", "session");
+  assert.match(f.root.textContent, /Add: 1; Merge: 1; Skip: 1/);
+  await f.click("Review import");
+  await f.click("Cancel import");
+  assert.equal(context.bytes(), before);
+  await f.click("Review import");
+  await f.click("Confirm import");
+  assert.match(f.root.textContent, /Candidate ID: <img src=x>; add; Record ID: created-1/);
+  assert.match(f.root.textContent, /Candidate ID: employment; merge; Record ID: target/);
+  assert.match(f.root.textContent, /Candidate ID: skill; skip/);
+  assert.doesNotMatch(f.root.textContent, /<synthetic source>|Improved tools/);
+  assert.equal(descendants(f.root).some((item) => item.tagName === "img"), false);
+  const reloaded = fixture(createCareerPersistence(context.storage, context.options));
+  reloaded.controller.render();
+  reloaded.select("Review session ", "session");
+  assert.match(reloaded.root.textContent, /Candidate ID: <img src=x>; add/);
+  assert.equal(state.getEmploymentRecords()[0].roleTitle, "Engineer");
+});
+
+test("stale confirmation refreshes review without committing or retrying", async () => {
+  const context = await setup({ candidates: [candidate("achievement")] });
+  await context.persistence.state.decideImportCandidate("session", { candidateId: "achievement", action: "add" }, start);
+  const stale = createCareerPersistence(context.storage, context.options);
+  const f = fixture(stale);
+  f.controller.render();
+  f.select("Review session ", "session");
+  await f.click("Review import");
+  await context.persistence.state.decideImportCandidate("session", { candidateId: "achievement", action: "skip" }, later);
+  const bytes = context.bytes();
+  await f.click("Confirm import");
+  assert.match(f.message.textContent, /session was refreshed/);
+  assert.equal(context.bytes(), bytes);
+  assert.equal(stale.state.getImportSession("session").reviewDecisions[0].action, "skip");
+  assert.match(f.root.textContent, /Skip: 1/);
+});
+
+test("idempotent stale-tab retry refreshes local state and shows the previous report", async () => {
+  const context = await setup({ candidates: [candidate("achievement")] });
+  await context.persistence.state.decideImportCandidate("session", { candidateId: "achievement", action: "add" }, start);
+  const stale = createCareerPersistence(context.storage, context.options);
+  const f = fixture(stale);
+  f.controller.render();
+  f.select("Review session ", "session");
+  await f.click("Review import");
+  const revisions = context.persistence.getRevisions();
+  const first = await context.persistence.commitApprovedImport({ sessionId: "session",
+    expectedSnapshotRevision: revisions.snapshotRevision, expectedCareerRevision: revisions.careerRevision
+  }, { createId: () => "first-record", now: () => later });
+  assert.equal(first.status, "completed");
+  const bytes = context.bytes();
+  await f.click("Confirm import");
+  assert.match(f.root.textContent, /Record ID: first-record/);
+  assert.equal(stale.state.getImportSession("session").status, "import_completed");
+  assert.equal(context.bytes(), bytes);
+  assert.equal(f.controller.isNavigationBlocked(), false);
+});
+
+test("missing receipt returns to review and requires a new decision", async () => {
+  const context = await setup({ candidates: [candidate("achievement")] });
+  const state = context.persistence.state;
+  await state.decideImportCandidate("session", { candidateId: "achievement", action: "add" }, start);
+  const snapshot = state.getSnapshot();
+  snapshot.import.approvalReceipts = [];
+  await state.restoreSnapshot(snapshot);
+  const f = fixture(context.persistence);
+  f.controller.render();
+  f.select("Review session ", "session");
+  await f.click("Review import");
+  await f.click("Confirm import");
+  assert.match(f.message.textContent, /needs review/);
+  assert.match(f.root.textContent, /Save a new review decision/);
+  await f.click("Achievements (1)");
+  await f.click("Candidate 1: accepted");
+  await f.click("Revalidate candidate");
+  assert.equal(state.getImportSession("session").candidates[0].reviewStatus, "pending");
+  await f.click("Add");
+  await f.click("Review import");
+  await f.click("Confirm import");
+  assert.match(f.root.textContent, /Completed import/);
+});
+
+test("changed merge target requires a fresh explicit approval after refresh", async () => {
+  const context = await setup({ candidates: [candidate("employment")],
+    employment: { ...values.employment, roleTitle: "Old role" } });
+  const state = context.persistence.state;
+  await state.decideImportCandidate("session", { candidateId: "employment", action: "merge",
+    targetRecordId: "target", fieldChoices: { roleTitle: "reviewed" } }, start);
+  const f = fixture(context.persistence);
+  f.controller.render();
+  f.select("Review session ", "session");
+  await f.click("Review import");
+  await state.updateEmploymentRecord("target", { ...values.employment, roleTitle: "Changed elsewhere" }, later);
+  await f.click("Confirm import");
+  assert.match(f.message.textContent, /session was refreshed/);
+  await f.click("Review import");
+  await f.click("Confirm import");
+  assert.match(f.message.textContent, /needs review/);
+  await f.click("Employment (1)");
+  await f.click("Candidate 1: merged");
+  f.select("Merge target ", "target");
+  f.find("label", "Choose which value to keep ").children[0].value = "reviewed";
+  await f.click("Save merge decision");
+  await f.click("Review import");
+  await f.click("Confirm import");
+  assert.equal(state.getEmploymentRecords()[0].roleTitle, "Engineer");
+  assert.match(f.root.textContent, /Completed import/);
+});
+
+test("successful retry with failed refresh shows report and blocks further actions", async () => {
+  const context = await setup({ candidates: [candidate("skill")] });
+  await context.persistence.state.decideImportCandidate("session", { candidateId: "skill", action: "skip" }, start);
+  const unrefreshable = new Proxy(context.persistence, {
+    get(target, key) {
+      if (key === "refreshReviewSnapshot") return async () => ({ status: "read-failed" });
+      return target[key];
+    }
+  });
+  const f = fixture(unrefreshable);
+  f.controller.render();
+  f.select("Review session ", "session");
+  await f.click("Review import");
+  await f.click("Confirm import");
+  assert.match(f.root.textContent, /No career records changed/);
+  assert.match(f.message.textContent, /Reload before continuing/);
+  assert.equal(f.controller.isNavigationBlocked(), true);
+});
+
+test("a display failure after commit still reports completion and requires reload", async () => {
+  const context = await setup({ candidates: [candidate("skill")] });
+  await context.persistence.state.decideImportCandidate("session", { candidateId: "skill", action: "skip" }, start);
+  let committed = false;
+  const failingDisplay = new Proxy(context.persistence, {
+    get(target, key) {
+      if (key === "commitApprovedImport") return async (...args) => {
+        const report = await target.commitApprovedImport(...args);
+        committed = report.status === "completed";
+        return report;
+      };
+      if (key === "getStatus") return () => {
+        if (committed) throw new Error("synthetic display failure");
+        return target.getStatus();
+      };
+      return target[key];
+    }
+  });
+  const f = fixture(failingDisplay);
+  f.controller.render();
+  f.select("Review session ", "session");
+  await f.click("Review import");
+  await f.click("Confirm import");
+  assert.match(f.root.textContent, /No career records changed/);
+  assert.match(f.message.textContent, /Import completed.*Reload/);
+  assert.equal(f.controller.isNavigationBlocked(), true);
+});
+
+test("failed stale refresh requires reload without another import attempt", async () => {
+  const context = await setup({ candidates: [candidate("skill")] });
+  await context.persistence.state.decideImportCandidate("session", { candidateId: "skill", action: "skip" }, start);
+  let commits = 0;
+  const unavailable = new Proxy(context.persistence, {
+    get(target, key) {
+      if (key === "commitApprovedImport") return async () => { commits += 1; return { status: "failed", reason: "stale" }; };
+      if (key === "refreshReviewSnapshot") return async () => ({ status: "read-failed" });
+      return target[key];
+    }
+  });
+  const f = fixture(unavailable);
+  f.controller.render();
+  f.select("Review session ", "session");
+  await f.click("Review import");
+  await f.click("Confirm import");
+  assert.match(f.message.textContent, /Reload before continuing/);
+  assert.equal(f.controller.isNavigationBlocked(), true);
+  assert.equal(commits, 1);
+});
+
+test("failed import and unavailable coordination do not publish or announce success", async () => {
+  for (const mode of ["save", "coordination"]) {
+    const context = await setup({ candidates: [candidate("achievement")] });
+    await context.persistence.state.decideImportCandidate("session", { candidateId: "achievement", action: "add" }, start);
+    const persistence = mode === "coordination"
+      ? createCareerPersistence(context.storage, { ...context.options, locks: null }) : context.persistence;
+    const f = fixture(persistence);
+    f.controller.render();
+    f.select("Review session ", "session");
+    await f.click("Review import");
+    const before = context.bytes();
+    const snapshot = persistence.state.getSnapshot();
+    if (mode === "save") context.failWrites(true);
+    await f.click("Confirm import");
+    assert.match(f.message.textContent, mode === "save" ? /could not be saved/ : /browser lock/);
+    assert.doesNotMatch(f.message.textContent, /completed/i);
+    assert.equal(context.bytes(), before);
+    assert.deepEqual(persistence.state.getSnapshot(), snapshot);
+  }
+});
+
+test("expired confirmation does not import", async () => {
+  const context = await setup({ candidates: [candidate("achievement")] });
+  await context.persistence.state.decideImportCandidate("session", { candidateId: "achievement", action: "add" }, start);
+  let time = later;
+  const f = fixture(context.persistence, () => time);
+  f.controller.render();
+  f.select("Review session ", "session");
+  await f.click("Review import");
+  const before = context.bytes();
+  time = "2025-04-27T14:30:00.000Z";
+  await f.click("Confirm import");
+  assert.match(f.message.textContent, /expired/);
+  assert.equal(context.bytes(), before);
+});
+
+test("pending confirmation cannot be submitted twice or navigated away from", async () => {
+  const context = await setup({ candidates: [candidate("skill")] });
+  await context.persistence.state.decideImportCandidate("session", { candidateId: "skill", action: "skip" }, start);
+  let release;
+  let calls = 0;
+  const delayed = new Proxy(context.persistence, {
+    get(target, key) {
+      if (key !== "commitApprovedImport") return target[key];
+      return (...args) => {
+        calls += 1;
+        return new Promise((resolve, reject) => {
+          release = () => target.commitApprovedImport(...args).then(resolve, reject);
+        });
+      };
+    }
+  });
+  const f = fixture(delayed);
+  f.controller.render();
+  f.select("Review session ", "session");
+  await f.click("Review import");
+  const button = f.find("button", "Confirm import");
+  button.dispatchEvent(new Event("click"));
+  button.dispatchEvent(new Event("click"));
+  assert.equal(calls, 1);
+  assert.equal(f.controller.isNavigationBlocked(), true);
+  release();
+  while (f.root.inert) await new Promise((resolve) => setTimeout(resolve, 1));
+  assert.match(f.root.textContent, /Completed import/);
 });

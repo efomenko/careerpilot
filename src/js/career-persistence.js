@@ -304,12 +304,12 @@ export function createCareerPersistence(
           sessionId, expectedCareerRevision, careerRevision: writer.getRevisions().careerRevision, now, createId
         }), { findCompleted: (snapshot) => findCompletedImport(snapshot, sessionId) });
       if (result.status === "saved" || result.status === "unchanged") return result.result;
-      if (result.error) reportUnexpected(result.error);
+      if (result.error) reportUnexpected(new Error("Approved import operation failed."));
       return { sessionId, status: "failed", reason: result.status, ...(result.cause ? { cause: result.cause } : {}),
         ...(result.status === "stale" ? { expectedSnapshotRevision, actualSnapshotRevision: result.snapshotRevision } : {}) };
     } catch (error) {
       if (!error.code) {
-        reportUnexpected(error);
+        reportUnexpected(new Error("Approved import operation failed."));
         return { sessionId, status: "failed", reason: "invalid-data" };
       }
       return { sessionId, status: "failed", reason: error.code, ...error.details };
