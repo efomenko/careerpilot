@@ -22,6 +22,7 @@ import { validateRequired } from "./validation.js";
 import { createCvImportController } from "./cv-import.js";
 import { createCvReviewController } from "./cv-review.js";
 import { generateCvBulletDraft } from "./cv-bullet-draft.js";
+import { createCoverLetterDraftController } from "./cover-letter-draft-ui.js";
 
 const appStatus = document.querySelector("#app-status");
 const persistenceStatus = document.querySelector("#persistence-status");
@@ -106,6 +107,10 @@ const navigationLinks = document.querySelectorAll("[data-view]");
 const pageViews = document.querySelectorAll("[data-page-view]");
 const cvImport = createCvImportController({ document });
 const cvReview = createCvReviewController({ document, persistence: careerPersistence, createId: createRecordId });
+const coverLetterDraft = createCoverLetterDraftController({
+  document,
+  careerState
+});
 window.addEventListener("pagehide", cvImport.reset);
 const dashboardSummaryError = document.querySelector("#dashboard-summary-error");
 const dashboardJobCount = document.querySelector("#dashboard-job-count");
@@ -3362,6 +3367,7 @@ function navigateTo(viewName, { focusDestination = false } = {}) {
   }
   if (viewName === "drafts") {
     renderDrafts();
+    coverLetterDraft.render();
   }
   if (viewName === "cv-review") {
     cvReview.render();

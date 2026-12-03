@@ -213,7 +213,8 @@ Acceptance criteria:
 - The draft can reference the selected job.
 - Claims come from available career information.
 - Missing details are flagged rather than fabricated.
-- The draft can be edited before approval.
+- CP-031 provides an in-memory preview only.
+- Editing, saving, discarding, reopening, and approval remain later milestone work.
 
 ### CP-032 — Edit, save, and discard draft
 

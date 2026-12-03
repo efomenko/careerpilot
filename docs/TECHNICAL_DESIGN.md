@@ -693,6 +693,57 @@ persistence or state. Generation does not mutate the Achievement or its
 verification status. Saving, editing, approvals, cover letters, AI/provider
 calls, and unsupported-claim detection remain out of scope.
 
+### CP-031 Cover-Letter Preview
+
+CP-031 composes one deterministic cover-letter preview in the existing
+Application Drafts view. A user explicitly selects a Job and selects only
+verified Achievements. Achievement selections and the preview remain in memory
+and are recreated or cleared on route navigation and reload.
+
+The composer uses:
+
+- The selected Job's `roleTitle` and `company`.
+- Nonblank Career Profile `headline`, `summary`, and `skills`.
+- Every Employment History record in saved order, including `roleTitle`,
+  `employer`, structured dates, current status, and recorded responsibilities.
+- Only user-selected Achievements whose `verificationStatus` is `"verified"`,
+  preserving contribution, outcome, and recorded metrics. It excludes
+  `potentialImpact` and does not change verification status.
+- The selected Job's Requirements in saved order and Achievement mappings.
+
+It renders exactly five sections:
+
+1. `Opening`
+2. `Relevant Professional Background`
+3. `Relevant Achievements`
+4. `Position Alignment`
+5. `Closing`
+
+Opening text is:
+
+```text
+Dear Hiring Manager,
+I am applying for the {roleTitle} position at {company}.
+```
+
+Closing text is:
+
+```text
+Thank you for considering my application. I would welcome the opportunity to discuss my experience.
+```
+
+A section with no available data uses `[Not provided]`. A Job with no
+Requirements uses
+`[No requirements have been recorded for this Job.]` in Position Alignment.
+For a Requirement with no selected, verified, mapped Achievement, the composer
+uses `No selected verified Achievement is mapped to this requirement.` It does
+not claim qualification, fit, or likely success.
+
+The available result contains `status: "available"`, `jobId`, and an ordered
+`sections` array. Each section contains `key`, `title`, and `text`. Preview
+generation uses no persistence mutation methods and does not modify source
+career records or revisions. UI rendering uses text-only DOM APIs.
+
 ### Future AI integration
 
 AI is accessed through a provider-neutral asynchronous text-generation

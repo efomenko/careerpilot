@@ -369,6 +369,60 @@ textarea:focus-visible,
   color: var(--color-text);
 }
 
+.cover-letter-builder {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--color-border);
+}
+
+.cover-letter-builder > select {
+  display: block;
+  width: min(100%, 560px);
+  margin-top: 8px;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--color-text);
+}
+
+.cover-letter-achievements {
+  margin: 18px 0 0;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.cover-letter-achievement-option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 8px;
+  align-items: start;
+  padding: 8px 0;
+}
+
+.cover-letter-achievement-option small {
+  grid-column: 2;
+  color: var(--color-muted);
+}
+
+#cover-letter-generate-button {
+  margin-top: 16px;
+}
+
+#cover-letter-preview-status {
+  min-height: 20px;
+  margin: 16px 0 0;
+  color: var(--color-muted);
+}
+
+.cover-letter-preview-section {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0 18px;
+}
+
 .welcome-section {
   position: relative;
   display: flex;

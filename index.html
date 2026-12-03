@@ -1325,6 +1325,25 @@
               <h2>CV bullet preview</h2>
               <pre id="draft-preview-text" tabindex="0"></pre>
             </div>
+            <section class="cover-letter-builder" aria-labelledby="cover-letter-title">
+              <h2 id="cover-letter-title">Cover-letter preview</h2>
+              <label for="cover-letter-job-select">Job Opportunity</label>
+              <select id="cover-letter-job-select">
+                <option value="">Choose a Job</option>
+              </select>
+              <fieldset class="cover-letter-achievements">
+                <legend>Achievements</legend>
+                <div id="cover-letter-achievement-list"></div>
+              </fieldset>
+              <button class="profile-submit" id="cover-letter-generate-button" type="button">
+                Generate cover-letter preview
+              </button>
+              <p id="cover-letter-preview-status" role="status" aria-live="polite" aria-atomic="true"></p>
+              <div id="cover-letter-preview" hidden>
+                <h2>Cover-letter preview</h2>
+                <div id="cover-letter-preview-content"></div>
+              </div>
+            </section>
           </div>
         </section>
 

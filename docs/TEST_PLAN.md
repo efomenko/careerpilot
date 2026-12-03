@@ -480,11 +480,25 @@ approval, draft approval, and Achievement verification are separate actions.
 
 ### CP-031 — Cover letters
 
-- Create a draft for a selected job.
-- Confirm job details and career evidence are used appropriately.
-- Test missing job information.
-- Test insufficient career evidence.
-- Confirm unsupported details are omitted or flagged.
+- Create a cover-letter preview for an explicitly selected Job.
+- Confirm Achievements begin unselected and only verified Achievements can be selected.
+- Confirm all Employment History records appear in saved order.
+- Confirm the five sections appear in this order:
+  Opening, Relevant Professional Background, Relevant Achievements,
+  Position Alignment, and Closing.
+- Confirm the opening and closing use the exact issue-provided sentences.
+- Confirm profile headline, summary, and skills are used; employment role,
+  employer, dates, and responsibilities are used; and potentialImpact is not.
+- Confirm selected metrics preserve saved order, value, unit, period, and basis.
+- Confirm Position Alignment uses only selected, verified Achievements mapped
+  to each Requirement and uses the exact no-supporting-evidence sentence.
+- Confirm `[Not provided]` is used for empty sections and
+  `[No requirements have been recorded for this Job.]` is used for Jobs without
+  Requirements.
+- Confirm the result is in memory, associated with the selected Job, and has
+  stable ordered section keys, titles, and text.
+- Confirm source career records, persisted state, and revisions remain unchanged.
+- Confirm the preview disappears after reload and user data is rendered safely.
 
 ### CP-032 — Draft editing
 
