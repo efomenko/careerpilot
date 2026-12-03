@@ -669,9 +669,29 @@ measure of hiring success.
 
 ### Initial MVP
 
-Use deterministic templates and user-approved career records. For example, a CV bullet template may combine a verified action with a supported outcome.
+Use deterministic templates and verified Achievement records. CP-030 generates
+an in-memory CV bullet preview only when `verificationStatus` is `"verified"`:
 
-The template must omit unavailable information rather than inventing details.
+- Trim the stored `contribution`; a blank result produces
+  `{ status: "unavailable", reason: "insufficient_source_data" }`.
+- Any non-`"verified"` Achievement produces
+  `{ status: "unavailable", reason: "achievement_not_verified" }`.
+- Available results contain `status: "available"`, `achievementId`, and
+  `bullet`.
+- Start the bullet with `- ` and the trimmed contribution. Append ` — ` and
+  the trimmed outcome only when it is nonblank. Include metrics only when the
+  stored array is nonempty.
+- Format stored metrics in array order as
+  `name: value unit (period: PERIOD) (basis: BASIS)`, joined with `; `. Omit
+  blank or absent period clauses. Valid metric units are nonblank. Include basis
+  when present. Render values with `String(value)` without calculations or
+  transformations.
+- Omit `potentialImpact`.
+
+The preview is displayed in Application Drafts but is not added to CareerPilot
+persistence or state. Generation does not mutate the Achievement or its
+verification status. Saving, editing, approvals, cover letters, AI/provider
+calls, and unsupported-claim detection remain out of scope.
 
 ### Future AI integration
 

@@ -337,6 +337,38 @@ textarea:focus-visible,
   font-weight: 800;
 }
 
+#draft-achievement-select {
+  display: block;
+  width: min(100%, 560px);
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+#draft-generate-button {
+  margin-top: 16px;
+}
+
+#draft-preview-status {
+  min-height: 20px;
+  margin: 16px 0 0;
+  color: var(--color-muted);
+}
+
+#draft-preview-text {
+  margin: 12px 0 0;
+  padding: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: #faf9ff;
+  color: var(--color-text);
+}
+
 .welcome-section {
   position: relative;
   display: flex;

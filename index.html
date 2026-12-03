@@ -1308,9 +1308,23 @@
             <p class="eyebrow">YOUR APPLICATION MATERIALS</p>
             <h1 id="drafts-title">Application Drafts</h1>
             <p class="placeholder-description">
-              A future workspace for evidence-based CV bullets and cover letters.
+              Generate an in-memory CV bullet preview from a verified Achievement.
             </p>
-            <p class="coming-soon">Coming soon</p>
+            <label for="draft-achievement-select">Achievement</label>
+            <select id="draft-achievement-select">
+              <option value="">Choose an Achievement</option>
+            </select>
+            <p id="draft-achievement-empty" hidden>
+              Create an Achievement before generating a CV bullet.
+            </p>
+            <button class="profile-submit" id="draft-generate-button" type="button">
+              Generate preview
+            </button>
+            <p id="draft-preview-status" role="status" aria-live="polite" aria-atomic="true"></p>
+            <div id="draft-preview" hidden>
+              <h2>CV bullet preview</h2>
+              <pre id="draft-preview-text" tabindex="0"></pre>
+            </div>
           </div>
         </section>
 

@@ -458,10 +458,25 @@ approval, draft approval, and Achievement verification are separate actions.
 
 ### CP-030 — CV bullet templates
 
-- Generate a bullet from a supported achievement.
-- Test an achievement without a metric.
-- Confirm no metric is invented.
-- Confirm the source achievement can be identified.
+- Generate a bullet only for a verified Achievement.
+- Confirm a verified Achievement with contribution and outcome produces
+  `- ` plus the trimmed contribution, ` — `, and the trimmed outcome.
+- Confirm metrics retain stored order and use the exact format
+  `name: value unit (period: PERIOD) (basis: BASIS)`, omitting blank or absent
+  period values and keeping the stored basis. Valid metrics require a nonblank
+  unit.
+- Confirm `String(value)` is used without calculation, rounding, reordering,
+  or inference.
+- Confirm a verified Achievement with no outcome or metrics produces a bullet
+  containing only its contribution.
+- Confirm blank contributions return
+  `{ status: "unavailable", reason: "insufficient_source_data" }`.
+- Confirm unverified Achievements return
+  `{ status: "unavailable", reason: "achievement_not_verified" }`.
+- Confirm the available result identifies the source Achievement and omits
+  `potentialImpact`.
+- Confirm the preview exists only in memory and generation leaves the
+  Achievement and persisted career data unchanged.
 
 ### CP-031 — Cover letters
 

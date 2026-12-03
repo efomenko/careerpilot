@@ -21,6 +21,7 @@ import { clearFieldError, showFieldError } from "./feedback.js";
 import { validateRequired } from "./validation.js";
 import { createCvImportController } from "./cv-import.js";
 import { createCvReviewController } from "./cv-review.js";
+import { generateCvBulletDraft } from "./cv-bullet-draft.js";
 
 const appStatus = document.querySelector("#app-status");
 const persistenceStatus = document.querySelector("#persistence-status");
@@ -209,6 +210,12 @@ const achievementDialog = document.querySelector("#achievement-dialog");
 const achievementCreateAction = document.querySelector("#achievement-create-action");
 const achievementList = document.querySelector("#achievement-list");
 const achievementEmpty = document.querySelector("#achievement-empty");
+const draftAchievementSelect = document.querySelector("#draft-achievement-select");
+const draftAchievementEmpty = document.querySelector("#draft-achievement-empty");
+const draftGenerateButton = document.querySelector("#draft-generate-button");
+const draftPreviewStatus = document.querySelector("#draft-preview-status");
+const draftPreview = document.querySelector("#draft-preview");
+const draftPreviewText = document.querySelector("#draft-preview-text");
 const achievementFormTitle = document.querySelector("#achievement-form-title");
 const achievementSubmit = document.querySelector("#achievement-submit");
 const achievementCancel = document.querySelector("#achievement-cancel");
@@ -419,7 +426,7 @@ const views = {
   drafts: {
     label: "Application Drafts",
     title: "Prepare your next application.",
-    status: "Application drafting is planned for a future development task."
+    status: "Generate an in-memory CV bullet preview from verified achievements."
   },
   applications: {
     label: "Application Tracker",
@@ -2578,6 +2585,69 @@ async function updateAchievementVerificationStatus(recordId, select) {
   }
 }
 
+function renderDrafts() {
+  const records = careerState.getAchievementRecords();
+  const selectedId = draftAchievementSelect.value;
+  draftAchievementSelect.replaceChildren();
+
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Choose an Achievement";
+  draftAchievementSelect.append(placeholder);
+
+  records.forEach((record) => {
+    const option = document.createElement("option");
+    option.value = record.id;
+    option.textContent = `${record.title} (${getAchievementVerificationLabel(record.verificationStatus)})`;
+    draftAchievementSelect.append(option);
+  });
+
+  if (records.some((record) => record.id === selectedId)) {
+    draftAchievementSelect.value = selectedId;
+  }
+
+  draftAchievementEmpty.hidden = records.length > 0;
+  draftGenerateButton.disabled = records.length === 0;
+}
+
+draftAchievementSelect.addEventListener("change", () => {
+  draftPreview.hidden = true;
+  draftPreviewStatus.textContent = "";
+  draftPreviewText.textContent = "";
+});
+
+draftGenerateButton.addEventListener("click", () => {
+  const achievementId = draftAchievementSelect.value;
+  if (!achievementId) {
+    draftPreview.hidden = true;
+    draftPreviewStatus.textContent = "Choose an Achievement.";
+    return;
+  }
+
+  const achievement = careerState.getAchievementRecords()
+    .find((record) => record.id === achievementId);
+  if (!achievement) {
+    draftPreview.hidden = true;
+    draftPreviewStatus.textContent = "The selected Achievement is no longer available.";
+    renderDrafts();
+    return;
+  }
+
+  const result = generateCvBulletDraft(achievement);
+  if (result.status === "unavailable") {
+    draftPreview.hidden = true;
+    draftPreviewText.textContent = "";
+    draftPreviewStatus.textContent = result.reason === "achievement_not_verified"
+      ? "This Achievement is not verified."
+      : "The Achievement has no usable contribution.";
+    return;
+  }
+
+  draftPreviewStatus.textContent = `Source Achievement ID: ${result.achievementId}`;
+  draftPreviewText.textContent = result.bullet;
+  draftPreview.hidden = false;
+});
+
 function renderAchievementRecords() {
   const records = careerState.getAchievementRecords();
   achievementList.replaceChildren();
@@ -3289,6 +3359,9 @@ function navigateTo(viewName, { focusDestination = false } = {}) {
   }
   if (viewName === "achievements") {
     renderAchievementRecords();
+  }
+  if (viewName === "drafts") {
+    renderDrafts();
   }
   if (viewName === "cv-review") {
     cvReview.render();
