@@ -151,9 +151,15 @@ Unexpected or temporary-storage failures return HTTP 500 with a sanitized
 `{"detail":"Internal server error."}`. The service uses generated temporary
 filenames and attempts request-scoped cleanup on success and failure. A
 cleanup failure returns an error, not success, and the file may remain.
-Abrupt process termination can bypass request cleanup. Durable expiry cleanup
-and a 24-hour deletion guarantee are not implemented here; they belong to
-CV-016.
+Abrupt process termination can bypass request cleanup. CV-016 adds an
+opportunistic backend startup sweep: it removes only regular files in the
+configured temporary directory that match the server-generated filename
+pattern and are at least 24 hours old. At 24 hours, a file becomes eligible
+for removal at a later backend startup; this is not a deletion deadline, and
+no cleanup runs while the backend is closed. CV-016 also cleans expired
+browser-persisted import sessions when the browser application next starts.
+Seven days is the approval-validity boundary, not a deletion deadline; browser
+data is not cleaned while the application is closed.
 
 DOCX archives are preflight-decompressed with a 50 MiB total expanded-byte
 budget and integrity checks before the document parser is invoked. PDF

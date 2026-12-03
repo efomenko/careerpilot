@@ -375,13 +375,23 @@ export function createCvReviewController({ document, persistence, createId, now 
 
     node("h4", "Review decision", root);
     let acknowledgement;
+    let acknowledgementMessage;
     if (candidate.validation.status === "warning") {
       const label = node("label", undefined, root);
       acknowledgement = node("input", undefined, label);
       acknowledgement.type = "checkbox";
       label.append(document.createTextNode(" I acknowledge the warnings for this decision."));
+      acknowledgementMessage = node("p", undefined, root);
+      acknowledgementMessage.hidden = true;
+      acknowledgementMessage.setAttribute("role", "alert");
+      acknowledgementMessage.setAttribute("aria-live", "assertive");
+      acknowledgementMessage.setAttribute("aria-atomic", "true");
     }
     const options = () => ({ acknowledgeWarnings: acknowledgement?.checked === true });
+    const requestWarningAcknowledgement = (action) => {
+      acknowledgementMessage.textContent = `Acknowledge the warnings before ${action} this candidate.`;
+      acknowledgementMessage.hidden = false;
+    };
     const decide = (action) => {
       if (guardDirty()) return;
       if (action !== "skip" && candidate.validation.status === "invalid") {
@@ -389,7 +399,7 @@ export function createCvReviewController({ document, persistence, createId, now 
         return;
       }
       if (action !== "skip" && candidate.validation.status === "warning" && !acknowledgement?.checked) {
-        notice("Acknowledge the warnings before adding or merging.");
+        requestWarningAcknowledgement("adding");
         return;
       }
       void save(() => persistence.state.decideImportCandidate(session.id, { candidateId: candidate.id, action }, now(), options()),
@@ -412,7 +422,7 @@ export function createCvReviewController({ document, persistence, createId, now 
       if (pending || guardDirty()) return;
       if (candidate.validation.status === "invalid") { notice("Fix validation errors before merging."); return; }
       if (candidate.validation.status === "warning" && !acknowledgement?.checked) {
-        notice("Acknowledge the warnings before merging."); return;
+        requestWarningAcknowledgement("merging"); return;
       }
       if (!displayed) { notice("Choose an existing merge target."); return; }
       const fieldChoices = {};

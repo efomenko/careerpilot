@@ -640,12 +640,13 @@ Maintain a repeatable dataset containing:
 
 Record model or prompt version, expected behavior, actual result, and known limitations.
 
-### CV-001 — CV Import & Onboarding (planned workflow; not implemented)
+### CV-001 — CV Import & Onboarding
 
-The v4 persistence envelope and migration are implemented and covered by
-existing tests; the CV Import domain workflows and coverage below remain
-planned. This section is not a report of existing automated or browser tests
-and must not be marked passed until executed.
+CV-005 through CV-016 are implemented and covered by automated tests; CV-017
+adds security and regression checks (`backend/tests/test_security_qa.py`,
+`tests/security-qa.test.js`). This section lists the intended coverage. Manual
+browser checks are recorded in the CV-017 execution record in section 10 and
+are not passed unless a result is recorded there.
 
 #### Models, provenance, and migration
 
@@ -758,13 +759,14 @@ and must not be marked passed until executed.
 - Verify local development can run without multi-user authentication, while
   any public-hosting configuration requires authentication, rate limiting,
   HTTPS, restrictive CORS, and provider privacy review.
-- Use synthetic/anonymized CVs for development. Verify Gemini free-tier
-  evaluation is limited to synthetic/anonymized content; real extraction
-  evaluation uses the OpenAI paid API only after applicable terms are
-  reviewed.
-- CV-016: Verify the original CV is deleted after successful processing and no
-  later than 24 hours after upload. Test deletion failure according to the
-  operational policy once specified.
+- Use synthetic CV data only for tests. Live-provider testing is out of scope
+  for CV-017; extraction tests use fake adapters and no API keys.
+- CV-016: Verify cleanup is opportunistic and runs only when the relevant app
+  next starts. Seven days is an approval-validity boundary, not a deletion
+  deadline. Backend orphaned temporary files become eligible for deletion at
+  24 hours and are swept at a later backend startup; there is no deletion
+  promise while the app or browser is closed. Request-scoped deletion
+  failures are never reported as successful extraction.
 - Verify source excerpts display safely as text, are not editable, respect
   the 500-character limit, and can be permanently deleted without changing
   career values or verification.
@@ -867,6 +869,417 @@ Do not mark a test as passed without executing it.
   unavailable. Semantic markup, keyboard behavior, visible focus, and
   browser-based accessibility checks were performed, but this is not full
   assistive-technology verification.
+
+### CV-017 — CV Import security, regression and browser QA
+
+- Task: CV-017 (GitHub issue #61). Status: **complete**; all required checks
+  are complete. Edge/InPrivate remains Not run and is not required. This does
+  not claim Edge or cross-browser verification.
+- Base commit: `2fe2171` plus the uncommitted CV-017 test and documentation
+  changes.
+- Current commit at this record: `2fe2171` (`Implement session and temporary-file cleanup`).
+- Results reported: 2026-12-03. Manual results below were provided by the
+  maintainer and were not independently repeated for this documentation update.
+- Environment: Windows 11 Pro (10.0.26200); Node v26.8.1; Python 3.14.7 in
+  `.venv` (pip 26.2.1). Python 3.11 was not run for this record. Chrome
+  Incognito was used; its exact version was not included in the reported
+  results. Edge/InPrivate was Not run.
+- Synthetic data only; fake adapters; no live provider, real CV or API key.
+
+#### Automated results
+
+| Command | Result |
+| --- | --- |
+| `npm test` (before the warning-feedback fix) | 656 passed, 0 failed, 0 skipped |
+| `.\.venv\Scripts\python.exe -W error -m pytest backend\tests` | 146 passed, 1 skipped |
+| `.\.venv\Scripts\python.exe -m pip check` | No broken requirements found |
+| `git diff --check` | No whitespace errors |
+| `node --test tests\security-qa.test.js` | 9 passed |
+| `.\.venv\Scripts\python.exe -W error -m pytest backend\tests\test_security_qa.py` | 29 passed |
+| `node --test tests\cv-review.test.js` (after the warning-feedback fix) | 31 passed, 0 failed, 0 skipped |
+
+The skipped backend test is the symlink test; symlink creation is unavailable
+on this Windows host, so symlink behavior is unverified here.
+
+The full JavaScript and Python suites, `pip check`, and `git diff --check`
+were not rerun after the warning-feedback fix.
+
+New automated coverage: negative upload matrix (empty, spoofed, truncated,
+wrong extension/MIME, encrypted, scanned, empty-text, unsupported language)
+with sanitized error bodies, no filename/content in logs and no leftover temp
+files; oversized upload; prompt-injection handling through a fake generator
+(untrusted text kept out of instructions, extra/privileged fields rejected,
+no injected verification or evidence); static scans for committed credentials
+and provider endpoints; and a client-side guard against logging, URL, HTML,
+direct-storage and network sinks in the CV modules.
+
+#### Manual browser checks (maintainer-reported)
+
+| Check | Chrome Incognito | Edge/InPrivate |
+| --- | --- | --- |
+| Synthetic PDF/DOCX text extraction and preview; browser storage unchanged | Passed | Not run |
+| Seeded candidate review and editing | Passed | Not run |
+| Warning acknowledgement | Passed after fix | Not run |
+| Duplicate dismissal and merge decisions | Passed | Not run |
+| Mixed import; saved report available after reload | Passed | Not run |
+| All-skip import | Passed | Not run |
+| Expiry cleanup | Passed | Not run |
+| Two-tab startup smoke check | Passed | Not run |
+| Web Locks contention; one queued request observed | Passed | Not run |
+| Stale-target rejection and recovery | Passed | Not run |
+| Stale-career-revision rejection and recovery | Passed | Not run |
+| 320px viewport and page widths both 320px; no horizontal overflow; controls fit | Passed | Not run |
+| Keyboard focus | Passed | Not run |
+| Windows Narrator status announcements | Passed | Not run |
+| Backend-unavailable upload message; storage comparison returned `true` | Passed | Not run |
+| Insecure-context persistence warning | Not run | Not run |
+| No JavaScript errors; no CV content in URL or Console | Passed | Not run |
+
+Chrome results above were reported as passed for the listed checks. Edge remains
+Not run and is not required for CV-017; no Edge or cross-browser pass is
+claimed. Insecure-context testing remains Not run and is not applicable on
+localhost, which browsers treat as a secure context. Other browsers are
+untested. Checks not explicitly reported as passed remain Not run.
+
+#### Manual backend orphan-file startup sweep (maintainer-reported)
+
+- Result: **Passed**. The sweep removed the eligible 25-hour-old synthetic
+  file and preserved the recent matching file and unrelated file. The
+  unique test directory was removed afterward.
+- The backend sweep is an independent server-startup check, not a browser
+  matrix result. Its 24-hour age remains an eligibility threshold for a
+  future startup, not a deletion deadline.
+
+#### Manual QA setup and exact procedures
+
+Run each browser check independently in a fresh disposable browser profile.
+Start the frontend and backend in **two separate PowerShell windows**, both
+from the repository root. Leave each server running in its own window during
+the browser checks.
+
+PowerShell window 1 — frontend:
+
+```powershell
+py -m http.server 8000 --bind 127.0.0.1
+```
+
+PowerShell window 2 — backend:
+
+```powershell
+.\.venv\Scripts\python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8001 --no-access-log
+```
+
+Use `http://localhost:8000/index.html` consistently. `localhost` and
+`127.0.0.1` are different origins and do not share local storage or Web Locks.
+Do not use real CVs or profile data.
+
+**A. Upload preview only**
+
+1. In a fresh profile, open CV Import and upload a synthetic PDF and a
+   synthetic DOCX separately. Include the exact text marker
+   `CV017-SYNTHETIC-FULLTEXT-MARKER` in the extractable text of **both** files.
+2. Confirm each upload shows a preview only. It must not create review
+   candidates or a review session. Before each upload, save the current
+   `careerpilot.state` value in the DevTools console without printing it:
+
+   ```javascript
+   window.__cv017SnapshotBefore = localStorage.getItem("careerpilot.state");
+   ```
+
+   After that upload completes, run:
+
+   ```javascript
+   (function () {
+     var snapshotAfter = localStorage.getItem("careerpilot.state");
+     var parsedAfter = snapshotAfter === null ? null : JSON.parse(snapshotAfter);
+     return {
+       snapshotUnchanged: snapshotAfter === window.__cv017SnapshotBefore,
+       reviewSessionCount: parsedAfter && parsedAfter.import
+         ? parsedAfter.import.sessions.length : 0,
+       syntheticFullTextMarkerPersisted: snapshotAfter !== null
+         && snapshotAfter.includes("CV017-SYNTHETIC-FULLTEXT-MARKER")
+     };
+   })()
+   ```
+
+   Confirm the snapshot is unchanged, there are no review sessions, and the
+   marker was not persisted. Repeat the before/after snippets separately for
+   the other file. The snippets use a window property and a function scope, so
+   they can be run repeatedly in the same DevTools Console without
+   `const` redeclaration errors. They print only booleans and a count, never
+   CV text or the snapshot.
+3. Confirm the URL and console contain no CV content.
+
+**B. Seeded review, warning acknowledgement, and import**
+
+The seed generator is intentionally kept outside the repository at
+`%TEMP%\cv-seed\make-seed.mjs`; it imports the current state APIs and generates
+only synthetic values. Only use it in a **fresh disposable browser profile**
+because seeding overwrites `careerpilot.state` for the current origin. Do not
+seed your normal profile. From the repository root, regenerate the snapshot
+and copy its JSON:
+
+```powershell
+node "$env:TEMP\cv-seed\make-seed.mjs" (Get-Location).Path "$env:TEMP\cv-seed\seed.json"
+Get-Content "$env:TEMP\cv-seed\seed.json" -Raw | Set-Clipboard
+```
+
+In that disposable profile, open DevTools Console on
+`http://localhost:8000/index.html`. Type this prefix and do not press Enter
+yet:
+
+```javascript
+localStorage.setItem("careerpilot.state", JSON.stringify(
+```
+
+Paste the JSON from the clipboard immediately after the opening parenthesis,
+then type `));` and press Enter. This passes the parsed JSON object to
+`JSON.stringify` and stores it as the app snapshot. Do not paste the seed into
+any profile other than the fresh disposable profile. Reload and open CV
+Review, then select `seed-review`. The seed contains six
+candidates, one per category, plus existing synthetic Profile and Employment
+records. The Employment candidate `c-employment` intentionally has an empty
+`responsibilities` array. The canonical candidate validator recomputes its
+finding through `addImportCandidates`; it produces warning
+`empty_responsibilities` ("No values were extracted for 'responsibilities'.").
+The review controller has been exercised against this seeded snapshot and
+renders that warning, the source excerpt, and the warning-acknowledgement
+checkbox. In Chrome Incognito, clicking **Add** before acknowledgement left
+the candidate pending and created no decision, but showed no status feedback.
+After the fix, Chrome Incognito Add and Merge attempts without acknowledgement
+each displayed an accessible acknowledgement message and saved neither a
+decision nor a receipt. After acknowledgement, Add accepted the candidate and
+Merge merged it. Both post-fix checks passed.
+
+1. Select **Employment (1)**, then **Candidate 1: pending**. Confirm the
+   warning and checkbox appear. Try **Add** before checking the box and confirm
+   an accessible alert explains that warnings must be acknowledged first; the
+   candidate must remain pending with no decision or receipt saved. Then
+   acknowledge and add the candidate.
+2. Reseed a fresh synthetic session for the Merge check. Choose an existing
+   Employment target and resolve any required field choices. Try **Save merge
+   decision** before acknowledging; confirm the accessible alert appears and
+   no decision or receipt is saved. Acknowledge the warning, save the merge,
+   and confirm the candidate is merged.
+3. Review all six categories. Edit one candidate and confirm its prior
+   decision is invalidated. Review excerpts, the profile duplicate suggestion,
+   dismissal, and explicit add/merge/skip choices. For Profile merge, choose
+   `Alex Synthetic (seed-profile)` and explicitly choose each displayed
+   differing field.
+4. Confirm partial decisions cannot import. Complete every decision, inspect
+   the add/merge/skip summary, confirm import, then verify the completed report
+   remains available after reload.
+5. The seed includes `seed-expired`; startup cleanup should purge it. The seed
+   does not include a completed import report or approval receipt.
+
+**C. Two-tab startup cleanup (same profile and origin)**
+
+1. In one browser profile, open two tabs to
+   `http://localhost:8000/index.html` before seeding. Keep both tabs in that
+   same profile and on that exact origin. Do not use separate profiles or
+   separate Incognito windows.
+2. Seed once in Tab A using procedure B. Do not seed Tab B independently.
+   Record `careerRevision` and `snapshotRevision` from
+   `JSON.parse(localStorage["careerpilot.state"])`.
+3. In Tab A's DevTools Console, create one shared future timestamp:
+
+   ```javascript
+   localStorage.setItem("__cv017_reload_at", String(Date.now() + 15000));
+   ```
+
+   In each tab's console, schedule its reload against that same timestamp:
+
+   ```javascript
+   const at = Number(localStorage.getItem("__cv017_reload_at"));
+   setTimeout(() => location.reload(), Math.max(0, at - Date.now()));
+   ```
+
+4. After both tabs finish startup, verify in either console:
+
+   ```javascript
+   const s = JSON.parse(localStorage["careerpilot.state"]);
+   ({ careerRevision: s.careerRevision, snapshotRevision: s.snapshotRevision,
+      sessions: s.import.sessions.map(x => `${x.id}:${x.status}`) })
+   ```
+
+   Confirm `seed-expired` is absent, `seed-review` remains,
+   `careerRevision` is unchanged, and there is no partial state or runtime
+   error. Reload again and confirm cleanup is idempotent.
+5. This simultaneous-reload check exercises both tabs against shared storage
+   and Web Locks, but **does not by itself prove lock contention**.
+   Remove the temporary scheduling key after both tabs have reloaded:
+
+   ```javascript
+   localStorage.removeItem("__cv017_reload_at");
+   ```
+
+`http://localhost` is treated as a secure context by browsers. Therefore, the
+insecure-context persistence warning check is **Not run** with these local
+server instructions; do not mark it passed based on testing localhost.
+
+**Optional observed lock-contention check**
+
+1. With both tabs still open at the same origin, regenerate and seed once more.
+2. In Tab A's DevTools Console, hold the actual application lock:
+
+   ```javascript
+   window.__releaseCareerPilotLock = null;
+   window.__careerPilotLockHeld = navigator.locks.request(
+     "careerpilot.snapshot", { mode: "exclusive" },
+     () => new Promise(resolve => { window.__releaseCareerPilotLock = resolve; })
+   );
+   ```
+
+   Wait until this expression returns a function:
+
+   ```javascript
+   typeof window.__releaseCareerPilotLock
+   ```
+
+3. Reload Tab B only. While its startup cleanup is waiting, run in Tab A:
+
+   ```javascript
+   (await navigator.locks.query()).pending.map(lock => lock.name)
+   ```
+
+   Record contention only if the result actually includes
+   `careerpilot.snapshot`. If no pending request appears, record this
+   contention check as Not run / inconclusive; do not infer contention.
+4. Release the held lock in Tab A:
+
+   ```javascript
+   window.__releaseCareerPilotLock()
+   ```
+
+   Confirm Tab B finishes startup. Reload Tab A afterwards and verify the
+   same cleanup invariants. This explicit held-lock procedure, unlike
+   simultaneous reloads alone, observes a pending same-name lock request.
+
+**D. Stale merge target and career revision**
+
+Use a fresh seeded snapshot for each scenario. In Tab A, open CV Review,
+select `seed-review`, choose the Profile candidate, select merge target
+`Alex Synthetic (seed-profile)`, and display the comparison. Do not save the
+merge decision yet. The candidate and comparison contain synthetic values
+only.
+
+1. **Changed target:** After seeding, reload Tab B so it loads that snapshot.
+   In Tab B, open Career Profile, choose **Edit Profile**, change the headline,
+   and submit **Save profile**. Return to Tab A and choose all required merge
+   field choices, then select **Save merge decision**. It must reject the stale
+   comparison, refresh it, and require renewed review and confirmation.
+   Confirm the refreshed values/choices before saving again.
+2. **Changed career revision, unchanged selected target:** Re-seed in a
+   disposable profile and repeat the comparison in Tab A. After seeding,
+   reload Tab B so it loads that snapshot before editing. In Tab B, edit the
+   existing Employment record `seed-employment` from the Employment section,
+   change its role or responsibility, and submit **Save employment**, leaving
+   the Profile unchanged. Return to Tab A and save the Profile merge
+   decision. It must reject because the displayed career revision is stale,
+   refresh the comparison, and require renewed review and confirmation.
+3. Record the exact stale message and whether the refreshed decision can be
+   saved. The maintainer reported both stale-target and stale-revision
+   rejection/recovery as passed in Chrome Incognito; Edge remains Not run.
+   If the UI does not expose the named target/edit controls as described,
+   stop and report the observed UI rather than changing storage directly or
+   bypassing the state API.
+
+Both stale scenarios use separate fresh snapshots; reload Tab A after seeding
+before opening CV Review.
+
+**E. Backend orphan-file startup sweep (manual result: Passed, maintainer-reported)**
+
+For a repeat or audit, run this in the PowerShell window that will start the
+backend. The reported check removed only the eligible synthetic file and
+preserved the recent matching file and unrelated file in a unique temporary
+directory, which was removed afterward. The procedure creates a new
+GUID-named directory and aborts if that exact path already exists; it never
+pre-deletes or reuses a fixed directory. The backend's default
+`%TEMP%\careerpilot` directory is left untouched. Save and restore the
+previous process-scoped `CAREERPILOT_TEMP_DIR` value.
+
+```powershell
+$previousTempDir = [Environment]::GetEnvironmentVariable("CAREERPILOT_TEMP_DIR", "Process")
+$runId = [guid]::NewGuid().ToString("N")
+$runRoot = Join-Path $env:TEMP "careerpilot-orphan-qa-$runId"
+$defaultRoot = Join-Path $env:TEMP "careerpilot"
+if (Test-Path -LiteralPath $runRoot) { throw "Generated test directory already exists; aborting." }
+if ([IO.Path]::GetFullPath($runRoot) -ieq [IO.Path]::GetFullPath($defaultRoot)) { throw "Refusing to use the application default temp directory." }
+New-Item -ItemType Directory -Path $runRoot | Out-Null
+function New-SyntheticTempFile($name, $hoursOld) {
+  $path = Join-Path $runRoot $name
+  [IO.File]::WriteAllText($path, "synthetic")
+  (Get-Item -LiteralPath $path).LastWriteTime = (Get-Date).AddHours(-$hoursOld)
+}
+New-SyntheticTempFile (("a" * 64) + ".tmp") 25
+New-SyntheticTempFile (("b" * 64) + ".tmp") 23
+New-SyntheticTempFile "notes.txt" 25
+$env:CAREERPILOT_TEMP_DIR = $runRoot
+$runRoot
+.\.venv\Scripts\python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8002 --no-access-log
+```
+
+After startup completes, stop Uvicorn with Ctrl+C. Inspect the printed
+`$runRoot` directory: only the 25-hour-old matching `a...a.tmp` file should
+have been removed; the 23-hour-old matching file and old `notes.txt` should
+remain. The sweep is opportunistic at startup; 24 hours is an eligibility
+threshold, not a deletion deadline. This command uses only synthetic content.
+
+After stopping the server, restore the previous environment value and remove
+only the exact GUID directory created above:
+
+```powershell
+if ($null -eq $previousTempDir) {
+  Remove-Item Env:CAREERPILOT_TEMP_DIR -ErrorAction SilentlyContinue
+} else {
+  $env:CAREERPILOT_TEMP_DIR = $previousTempDir
+}
+$expectedRunRoot = Join-Path $env:TEMP "careerpilot-orphan-qa-$runId"
+$separatorChars = [char[]]@('\', '/')
+$resolvedTempRoot = [IO.Path]::GetFullPath((Resolve-Path -LiteralPath $env:TEMP).Path).TrimEnd($separatorChars)
+$resolvedRunRoot = [IO.Path]::GetFullPath((Resolve-Path -LiteralPath $runRoot).Path).TrimEnd($separatorChars)
+$resolvedRunParent = [IO.Path]::GetDirectoryName($resolvedRunRoot).TrimEnd($separatorChars)
+$runFolderName = [IO.Path]::GetFileName($resolvedRunRoot)
+if ($resolvedRunParent -ine $resolvedTempRoot) { throw "Run directory is not directly under TEMP; refusing cleanup." }
+if ($runFolderName -cnotmatch '^careerpilot-orphan-qa-[0-9a-f]{32}$') { throw "Run directory name is not a generated GUID folder; refusing cleanup." }
+if ($resolvedRunRoot -ine [IO.Path]::GetFullPath($expectedRunRoot).TrimEnd($separatorChars)) { throw "Run directory no longer matches its generated path; refusing cleanup." }
+if (Test-Path -LiteralPath $resolvedRunRoot) { Remove-Item -LiteralPath $resolvedRunRoot -Recurse -Force }
+```
+
+**F. Windows Narrator status announcements (manual result: Passed in Chrome Incognito, maintainer-reported)**
+
+Use the synthetic `seed-review` session in the disposable browser profile.
+On Windows, press **Ctrl+Windows+Enter** to start Narrator. Use **Tab** and
+**Enter** to navigate to CV Review and perform a review action, such as saving
+an edit or a candidate decision. Listen for announcements of the candidate
+status and the resulting save/decision feedback. The maintainer reported the
+keyboard-focus and Narrator checks as passed in Chrome Incognito; no specific
+announcement transcript was supplied. Press **Ctrl+Windows+Enter** again to
+stop Narrator. Edge/InPrivate Narrator verification remains Not run.
+
+#### Known limitations
+
+- The two-tab startup and observed Web Locks contention checks were reported
+  as passed manually in Chrome Incognito; they are not automated browser
+  tests. Edge/InPrivate remains Not run.
+- The backend orphan sweep was manually exercised in a unique synthetic
+  temporary directory; cleanup remains opportunistic at a later application
+  startup and is not guaranteed while the application is closed.
+- CORS is not authentication; local development only.
+- No live-provider testing. Windows Narrator was reported as tested in Chrome;
+  other browsers and screen readers remain untested.
+
+#### Defects
+
+- None found by the automated checks added for CV-017.
+- The previously observed warning-acknowledgement feedback gap is fixed in the
+  UI: blocked Add and Merge attempts now show an inline accessible alert.
+  Focused regression tests verify that neither a decision nor receipt is saved
+  before acknowledgement and that each action succeeds after acknowledgement.
+  The maintainer reported the post-fix Chrome Incognito checks as passed.
+  Edge remains Not run and is not required for CV-017.
+- Follow-up: the GitHub issue #61 body is stale relative to the approved
+  wording and needs a maintainer update.
 
 ## 11. Release Readiness
 

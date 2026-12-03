@@ -1231,7 +1231,9 @@ and validates the replacement, writes it once, and only then publishes.
 Failed saves, stale snapshots, and unavailable coordination must not publish
 or persist partial changes. The lock coordinates participating same-origin
 writers only. A secure context and Web Locks are required; there is no
-unlocked write fallback. The supported browser matrix remains for CV-017.
+unlocked write fallback. The target browser matrix is current stable Chrome
+and Edge, each verified separately; other browsers are untested. Verification
+status is recorded in `docs/TEST_PLAN.md` (CV-017) and is not asserted here.
 
 For the in-progress persistence API, each mutation returns a promise that
 identifies that specific operation. A success notification must pass that

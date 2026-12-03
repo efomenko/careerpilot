@@ -217,23 +217,70 @@ test("editing an invalid candidate to valid clears owned findings and permits ad
   assert.equal(sessionAfterMerge.reviewDecisions[0].action, "merge");
 });
 
-test("invalid candidates can be skipped and warning candidates require acknowledgement", async () => {
-  const warning = { status: "warning", errors: [], warnings: [{ code: "external", message: "Review this." }] };
-  const context = await setup({ candidates: [candidate("skill", { value: "" }), candidate("achievement", values.achievement, warning)] });
+test("invalid candidates can be skipped", async () => {
+  const context = await setup({ candidates: [candidate("skill", { value: "" })] });
   const f = fixture(context.persistence);
   await open(f, "skill");
   await f.click("Add");
   assert.match(f.message.textContent, /validation errors/);
   await f.click("Skip");
   assert.equal(context.persistence.state.getImportSession("session").candidates[0].reviewStatus, "rejected");
-  await f.click("Achievements (1)");
-  await f.click("Candidate 1: pending");
+});
+
+test("warning Add shows an accessible acknowledgement message and saves only after acknowledgement", async () => {
+  const warning = { status: "warning", errors: [], warnings: [{ code: "external", message: "Review this." }] };
+  const context = await setup({ candidates: [candidate("achievement", values.achievement, warning)] });
+  const f = fixture(context.persistence);
+  await open(f, "achievement");
   assert.match(f.root.textContent, /Review this/);
   await f.click("Add");
-  assert.match(f.message.textContent, /Acknowledge/);
+  const alert = descendants(f.root).find((item) => item.attributes.get("role") === "alert");
+  assert.ok(alert);
+  assert.equal(alert.hidden, false);
+  assert.equal(alert.attributes.get("aria-live"), "assertive");
+  assert.equal(alert.attributes.get("aria-atomic"), "true");
+  assert.equal(alert.textContent, "Acknowledge the warnings before adding this candidate.");
+  let review = context.persistence.state.getImportSession("session");
+  assert.equal(review.candidates[0].reviewStatus, "pending");
+  assert.deepEqual(review.reviewDecisions, []);
+  assert.deepEqual(context.persistence.state.getSnapshot().import.approvalReceipts, []);
+
   descendants(f.root).find((item) => item.tagName === "input" && item.type === "checkbox").checked = true;
   await f.click("Add");
-  assert.equal(context.persistence.state.getImportSession("session").candidates[1].reviewStatus, "accepted");
+  review = context.persistence.state.getImportSession("session");
+  assert.equal(review.candidates[0].reviewStatus, "accepted");
+  assert.equal(review.reviewDecisions[0].action, "add");
+  assert.equal(context.persistence.state.getSnapshot().import.approvalReceipts.length, 1);
+});
+
+test("warning Merge shows an accessible acknowledgement message and saves only after acknowledgement", async () => {
+  const warning = { status: "warning", errors: [], warnings: [{ code: "external", message: "Review this." }] };
+  const reviewed = { ...values.employment, roleTitle: "Reviewed role" };
+  const existing = { ...values.employment, roleTitle: "Existing role" };
+  const context = await setup({ candidates: [candidate("employment", reviewed, warning)], employment: existing });
+  const f = fixture(context.persistence);
+  await open(f, "employment");
+  f.select("Merge target ", "target");
+  f.find("label", "Choose which value to keep ").children[0].value = "reviewed";
+
+  await f.click("Save merge decision");
+  const alert = descendants(f.root).find((item) => item.attributes.get("role") === "alert");
+  assert.ok(alert);
+  assert.equal(alert.hidden, false);
+  assert.equal(alert.attributes.get("aria-live"), "assertive");
+  assert.equal(alert.attributes.get("aria-atomic"), "true");
+  assert.equal(alert.textContent, "Acknowledge the warnings before merging this candidate.");
+  let review = context.persistence.state.getImportSession("session");
+  assert.equal(review.candidates[0].reviewStatus, "pending");
+  assert.deepEqual(review.reviewDecisions, []);
+  assert.deepEqual(context.persistence.state.getSnapshot().import.approvalReceipts, []);
+
+  descendants(f.root).find((item) => item.tagName === "input" && item.type === "checkbox").checked = true;
+  await f.click("Save merge decision");
+  review = context.persistence.state.getImportSession("session");
+  assert.equal(review.candidates[0].reviewStatus, "merged");
+  assert.equal(review.reviewDecisions[0].action, "merge");
+  assert.equal(context.persistence.state.getSnapshot().import.approvalReceipts.length, 1);
 });
 
 test("duplicate suggestions can be dismissed independently without changing career data", async () => {
