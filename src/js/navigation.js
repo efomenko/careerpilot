@@ -22,7 +22,9 @@ export function createNavigationController({
   dialogManager,
   views,
   navigateTo,
-  isNavigationBlocked = () => false
+  isNavigationBlocked = () => false,
+  isDirtyNavigation = () => false,
+  onDirtyNavigation
 } = {}) {
   if (
     !window
@@ -84,7 +86,8 @@ export function createNavigationController({
         originIndex,
         destinationIndex: index,
         destinationHref: href,
-        viewName: getViewName(window.location, views)
+        viewName: getViewName(window.location, views),
+        kind: "history"
       };
       continueEditing();
       return;
@@ -95,6 +98,7 @@ export function createNavigationController({
         pendingNavigation.destinationIndex = index;
         pendingNavigation.destinationHref = href;
         pendingNavigation.viewName = getViewName(window.location, views);
+        pendingNavigation.kind = "history";
         return;
       }
 
@@ -102,7 +106,8 @@ export function createNavigationController({
         originIndex: dialogEntryIndex ?? index,
         destinationIndex: index,
         destinationHref: href,
-        viewName: getViewName(window.location, views)
+        viewName: getViewName(window.location, views),
+        kind: "history"
       };
       dialogManager.requestClose();
 
@@ -154,7 +159,40 @@ export function createNavigationController({
   }
 
   function navigate(viewName) {
-    if (isNavigationBlocked() || !Object.hasOwn(views, viewName)) {
+    if (!Object.hasOwn(views, viewName)) {
+      return false;
+    }
+
+    if (isDirtyNavigation() && typeof onDirtyNavigation === "function") {
+      const targetHash = `#${viewName}`;
+      pendingNavigation = {
+        originIndex: currentIndex,
+        destinationIndex: currentIndex + 1,
+        destinationHref: new URL(targetHash, window.location.href).href,
+        viewName,
+        kind: "sidebar"
+      };
+      onDirtyNavigation(viewName);
+      return false;
+    }
+
+    if (isNavigationBlocked()) {
+      return false;
+    }
+
+    if (dialogManager.isOpen()) {
+      const targetHash = `#${viewName}`;
+      pendingNavigation = {
+        originIndex: dialogEntryIndex ?? currentIndex,
+        destinationIndex: currentIndex + 1,
+        destinationHref: new URL(targetHash, window.location.href).href,
+        viewName,
+        kind: "sidebar"
+      };
+      dialogManager.requestClose();
+      if (!dialogManager.isOpen()) {
+        completePendingNavigation();
+      }
       return false;
     }
 
@@ -178,6 +216,12 @@ export function createNavigationController({
       return;
     }
 
+    if (pendingNavigation.kind === "sidebar") {
+      pendingNavigation = null;
+      dialogEntryIndex = currentIndex;
+      return;
+    }
+
     const { originIndex, destinationIndex } = pendingNavigation;
     const distance = originIndex - destinationIndex;
     if (distance === 0) {
@@ -190,6 +234,33 @@ export function createNavigationController({
     history.go(distance);
   }
 
+  function completePendingNavigation() {
+    if (!pendingNavigation) {
+      return;
+    }
+
+    const destination = pendingNavigation;
+    pendingNavigation = null;
+    dialogEntryIndex = null;
+
+    if (destination.kind === "sidebar") {
+      const targetHash = `#${destination.viewName}`;
+      if (window.location.hash !== targetHash) {
+        currentIndex += 1;
+        history.pushState(
+          withNavigationIndex(history.state, currentIndex),
+          "",
+          targetHash
+        );
+        currentHref = window.location.href;
+      }
+    }
+
+    queueMicrotask(() => {
+      navigateTo(destination.viewName, { focusDestination: true });
+    });
+  }
+
   return {
     start,
     navigate,
@@ -198,17 +269,7 @@ export function createNavigationController({
       pendingNavigation = null;
     },
     continueEditing,
-    discardAndNavigate() {
-      if (!pendingNavigation) {
-        return;
-      }
-
-      const destination = pendingNavigation;
-      pendingNavigation = null;
-      dialogEntryIndex = null;
-      queueMicrotask(() => {
-        navigateTo(destination.viewName, { focusDestination: true });
-      });
-    }
+    completePendingNavigation,
+    discardAndNavigate: completePendingNavigation
   };
 }

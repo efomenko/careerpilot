@@ -14,6 +14,7 @@ export function createCoverLetterDraftController({
   const previewStatus = document.querySelector("#cover-letter-preview-status");
   const preview = document.querySelector("#cover-letter-preview");
   const previewContent = document.querySelector("#cover-letter-preview-content");
+  const saveAsDraftButton = document.querySelector("#cover-letter-save-as-draft");
   const selectedAchievementIds = new Set();
   let previewResult = null;
 
@@ -22,6 +23,7 @@ export function createCoverLetterDraftController({
     previewStatus.textContent = "";
     preview.hidden = true;
     previewContent.replaceChildren();
+    if (saveAsDraftButton) saveAsDraftButton.hidden = true;
   }
 
   function renderAchievements() {
@@ -127,11 +129,13 @@ export function createCoverLetterDraftController({
       previewContent.append(heading, text);
     });
     preview.hidden = false;
+      if (saveAsDraftButton) saveAsDraftButton.hidden = false;
   });
 
   return {
     render,
     clearPreview,
-    getPreviewResult: () => previewResult
+    getPreviewResult: () => previewResult,
+    getSelectedAchievementIds: () => [...selectedAchievementIds]
   };
 }

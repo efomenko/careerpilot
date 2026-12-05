@@ -203,18 +203,20 @@ function setup() {
   discardDialog.hidden = true;
   const continueEditingButton = new FakeElement(document, { tagName: "button", tabIndex: 0 });
   const discardChangesButton = new FakeElement(document, { tagName: "button", tabIndex: 0 });
+  const saveUnsavedButton = new FakeElement(document, { tagName: "button", tabIndex: 0 });
   const invoker = new FakeElement(document);
   const fallbackFocus = new FakeElement(document);
 
   featureContent.append(initialFocus, secondFeatureControl, lastFeatureControl);
   activeDialog.append(featureContent);
-  discardDialog.append(continueEditingButton, discardChangesButton);
+  discardDialog.append(saveUnsavedButton, continueEditingButton, discardChangesButton);
   host.append(discardDialog);
 
   const manager = createDialogManager({
     discardDialog,
     continueEditingButton,
     discardChangesButton,
+    saveUnsavedButton,
     fallbackFocus
   });
 
@@ -230,6 +232,7 @@ function setup() {
     discardDialog,
     continueEditingButton,
     discardChangesButton,
+    saveUnsavedButton,
     invoker,
     fallbackFocus
   };
@@ -348,6 +351,25 @@ test("Escape from confirmation returns to feature state without discarding", () 
   assert.equal(state.featureContent.hidden, false);
   assert.equal(state.document.activeElement, state.secondFeatureControl);
   assert.equal(continueCount, 1);
+});
+
+test("Save action is hidden outside draft editors and shown for onSave dialogs", () => {
+  const state = setup();
+  openDialog(state, { isDirty: () => true });
+  state.manager.requestClose();
+  assert.equal(state.saveUnsavedButton.hidden, true);
+
+  state.discardChangesButton.click();
+  const saveState = setup();
+  let saveCount = 0;
+  openDialog(saveState, {
+    isDirty: () => true,
+    onSave: async () => { saveCount += 1; return true; }
+  });
+  saveState.manager.requestClose();
+  assert.equal(saveState.saveUnsavedButton.hidden, false);
+  saveState.saveUnsavedButton.click();
+  assert.equal(saveCount, 1);
 });
 
 test("discard closes the single modal and invokes onDiscard exactly once", () => {

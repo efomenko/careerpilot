@@ -102,6 +102,7 @@ const snapshotKeys = [
   "achievementMappings",
   "educationRecords",
   "certificationRecords",
+  "drafts",
   "import"
 ];
 
@@ -119,6 +120,7 @@ function migratedV4(data) {
     achievementRecords: data.achievementRecords.map((record) => ({ ...record, provenance: [] })),
     educationRecords: [],
     certificationRecords: [],
+    drafts: [],
     import: { sessions: [], completedBatches: [], importReports: [], approvalReceipts: [] }
   };
 }
@@ -176,7 +178,8 @@ function stored(value = snapshot(), version = 3) {
   }
   if ((version === 4 || version === 5) && value.import) {
     const { approvalReceipts, ...legacyImport } = value.import;
-    return JSON.stringify({ version, ...value, import: legacyImport });
+    const { drafts, ...historicalValue } = value;
+    return JSON.stringify({ version, ...historicalValue, import: legacyImport });
   }
   return JSON.stringify({ version, ...value });
 }
@@ -592,7 +595,7 @@ test("successful mutations save the complete post-mutation snapshot", async () =
 
   const saved = JSON.parse(fake.values.get(storageKey));
   assert.equal(result.id, "profile-saved");
-  assert.equal(saved.version, 7);
+  assert.equal(saved.version, 8);
   assert.deepEqual(Object.keys(saved), ["version", "snapshotRevision", "careerRevision", ...snapshotKeys]);
   assert.equal(saved.snapshotRevision, 1);
   assert.equal(saved.careerRevision, 1);
@@ -679,7 +682,7 @@ test("v1 data stays intact until a successful mutation saves complete v7", async
   fake.setError = null;
   await persistence.state.createJob(job("job-2"));
   const saved = JSON.parse(fake.values.get(storageKey));
-  assert.equal(saved.version, 7);
+  assert.equal(saved.version, 8);
   assert.deepEqual(Object.keys(saved), ["version", "snapshotRevision", "careerRevision", ...snapshotKeys]);
   assert.equal(saved.snapshotRevision, 1);
   assert.equal(saved.careerRevision, 0);
@@ -790,7 +793,7 @@ test("v2 migration preserves legacy entries through restore and later v5 persist
     updatedAt: "2025-04-21T10:00:00.000Z"
   });
   const saved = JSON.parse(fake.values.get(storageKey));
-  assert.equal(saved.version, 7);
+  assert.equal(saved.version, 8);
   assert.equal(saved.snapshotRevision, 1);
   assert.equal(saved.careerRevision, 0);
   assert.deepEqual(saved.legacyRequirements, legacyRequirements);
@@ -931,7 +934,7 @@ test("reloads matching source records and recalculates the Fit Assessment", asyn
 
   assert.ok(fake.calls.setItem.length > 0);
   const saved = JSON.parse(fake.values.get(storageKey));
-  assert.equal(saved.version, 7);
+  assert.equal(saved.version, 8);
   assert.equal("fitAssessments" in saved, false);
 
   const writesBeforeReload = fake.calls.setItem.length;
@@ -1594,7 +1597,7 @@ test("a third-level successful save preserves each ancestor's own outcome", asyn
                 const outcome = saveResults[outcomes.length];
                 outcomes.push(outcome);
                 if (outcome !== "saved") return { status: outcome };
-                storage.setItem(storageKey, JSON.stringify({ version: 7, ...revisions, ...snapshot }));
+                storage.setItem(storageKey, JSON.stringify({ version: 8, ...revisions, ...snapshot }));
                 return { status: "saved" };
               }
             }
@@ -1653,7 +1656,7 @@ test("three-level conflicting updates keep separate outcomes and persist the las
                 const outcome = saveResults[outcomes.length];
                 outcomes.push(outcome);
                 if (outcome !== "saved") return { status: outcome };
-                storage.setItem(storageKey, JSON.stringify({ version: 7, ...revisions, ...snapshot }));
+                storage.setItem(storageKey, JSON.stringify({ version: 8, ...revisions, ...snapshot }));
                 return { status: "saved" };
               }
             }
@@ -1711,7 +1714,7 @@ test("a nested retry after a save exception leaves the outer outcome and clears 
                   throwNext = false;
                   throw new Error("unexpected save error");
                 }
-                storage.setItem(storageKey, JSON.stringify({ version: 7, ...revisions, ...snapshot }));
+                storage.setItem(storageKey, JSON.stringify({ version: 8, ...revisions, ...snapshot }));
                 return { status: "saved" };
               }
             }
@@ -2179,7 +2182,8 @@ test("persistent storage warnings cannot be cleared by a blocked write", async (
 test("first no-op mutation migrates a v5 snapshot under the coordinator without advancing career revision", async () => {
   const old = migratedV4(snapshot());
   const { approvalReceipts, ...oldImport } = old.import;
-  const raw = JSON.stringify({ version: 5, snapshotRevision: 7, careerRevision: 2, ...old, import: oldImport });
+  const { drafts, ...historicalOld } = old;
+  const raw = JSON.stringify({ version: 5, snapshotRevision: 7, careerRevision: 2, ...historicalOld, import: oldImport });
   const fake = createFakeStorage(raw);
   let locked = false;
   const persistence = createCareerPersistence(fake, {
@@ -2200,7 +2204,7 @@ test("first no-op mutation migrates a v5 snapshot under the coordinator without 
   assert.equal(await persistence.getOperationOutcome(operation), "saved");
   assert.deepEqual(persistence.getRevisions(), { snapshotRevision: 8, careerRevision: 2 });
   const saved = JSON.parse(fake.values.get(storageKey));
-  assert.equal(saved.version, 7);
+  assert.equal(saved.version, 8);
   assert.deepEqual(saved.import.approvalReceipts, []);
   assert.deepEqual(persistence.state.getSnapshot(), old);
 });

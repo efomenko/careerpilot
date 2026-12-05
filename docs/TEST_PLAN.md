@@ -502,11 +502,25 @@ approval, draft approval, and Achievement verification are separate actions.
 
 ### CP-032 — Draft editing
 
-- Create and save a draft.
-- Edit and save it again.
-- Discard changes and verify documented behavior.
-- Reopen a saved draft.
-- Test unsaved-change handling.
+- Validate shared Draft records for CV bullets and cover letters.
+- Confirm CV bullet drafts have `jobId: null` and one source Achievement ID.
+- Confirm cover-letter drafts retain the Job ID and selected verified
+  Achievement IDs.
+- Confirm **Save as draft** opens an unsaved editor with the default title and
+  preview content and does not persist before Save.
+- Confirm title trimming, blank-title rejection, and exact content preservation.
+- Confirm changed saves update `updatedAt`, preserve `createdAt` and immutable
+  fields, and no-op saves leave revisions unchanged.
+- Confirm Save, Discard changes, and Continue editing behavior for navigation.
+- Confirm failed saves preserve unsaved editor content and the saved version.
+- Confirm deletion requires confirmation, cancellation preserves the draft,
+  and confirmed deletion removes only that draft.
+- Confirm drafts survive reload, migration, source deletion, and stale-source
+  display as unavailable.
+- Confirm draft-only writes advance `snapshotRevision` once and leave
+  `careerRevision` unchanged.
+- Confirm CP-030 and CP-031 previews remain unchanged and persist no draft
+  until explicitly saved.
 
 ### CP-033 — Evidence and approval
 

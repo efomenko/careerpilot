@@ -23,6 +23,7 @@ import { createCvImportController } from "./cv-import.js";
 import { createCvReviewController } from "./cv-review.js";
 import { generateCvBulletDraft } from "./cv-bullet-draft.js";
 import { createCoverLetterDraftController } from "./cover-letter-draft-ui.js";
+import { createDraftController } from "./draft-ui.js";
 
 const appStatus = document.querySelector("#app-status");
 const persistenceStatus = document.querySelector("#persistence-status");
@@ -94,6 +95,7 @@ const mutationHandler = createUiMutationRunner({
 });
 const dialogManager = createDialogManager({
   discardDialog: document.querySelector("#discard-confirmation"),
+  saveUnsavedButton: document.querySelector("#save-unsaved-draft"),
   continueEditingButton: document.querySelector("#continue-editing"),
   discardChangesButton: document.querySelector("#discard-changes"),
   fallbackFocus: document.querySelector("#main-content")
@@ -107,9 +109,37 @@ const navigationLinks = document.querySelectorAll("[data-view]");
 const pageViews = document.querySelectorAll("[data-page-view]");
 const cvImport = createCvImportController({ document });
 const cvReview = createCvReviewController({ document, persistence: careerPersistence, createId: createRecordId });
+const coverLetterSaveAsDraft = document.querySelector("#cover-letter-save-as-draft");
 const coverLetterDraft = createCoverLetterDraftController({
   document,
   careerState
+});
+const draftController = createDraftController({
+  document,
+  careerState,
+  dialogManager,
+  createId: createRecordId,
+  getNavigation: () => navigation
+});
+coverLetterSaveAsDraft.addEventListener("click", () => {
+  const result = coverLetterDraft.getPreviewResult();
+  if (!result) return;
+  const job = careerState.getJobs().find((record) => record.id === result.jobId);
+  if (!job) return;
+  const selectedIds = coverLetterDraft.getSelectedAchievementIds()
+    .filter((id) => careerState.getAchievementRecords().some((record) =>
+      record.id === id && record.verificationStatus === "verified"
+    ));
+  draftController.openNew({
+    type: "cover_letter",
+    title: `Cover letter — ${job.roleTitle} at ${job.company}`,
+    content: result.sections.map((section) =>
+      `${section.title}\n${section.text}`
+    ).join("\n\n"),
+    jobId: job.id,
+    sourceAchievementIds: selectedIds,
+    invoker: coverLetterSaveAsDraft
+  });
 });
 window.addEventListener("pagehide", cvImport.reset);
 const dashboardSummaryError = document.querySelector("#dashboard-summary-error");
@@ -221,6 +251,8 @@ const draftGenerateButton = document.querySelector("#draft-generate-button");
 const draftPreviewStatus = document.querySelector("#draft-preview-status");
 const draftPreview = document.querySelector("#draft-preview");
 const draftPreviewText = document.querySelector("#draft-preview-text");
+const draftSaveAsDraft = document.querySelector("#draft-save-as-draft");
+let cvBulletPreviewResult = null;
 const achievementFormTitle = document.querySelector("#achievement-form-title");
 const achievementSubmit = document.querySelector("#achievement-submit");
 const achievementCancel = document.querySelector("#achievement-cancel");
@@ -445,7 +477,11 @@ const navigation = createNavigationController({
   dialogManager,
   views,
   navigateTo,
-  isNavigationBlocked: () => mutationHandler.isPending() || cvReview.isNavigationBlocked()
+  isNavigationBlocked: () =>
+    mutationHandler.isPending()
+    || cvReview.isNavigationBlocked(),
+  isDirtyNavigation: () => draftController.isDirty(),
+  onDirtyNavigation: (viewName) => draftController.requestNavigation(viewName)
 });
 
 function openDialogWithNavigation(dialog, options) {
@@ -2619,12 +2655,16 @@ draftAchievementSelect.addEventListener("change", () => {
   draftPreview.hidden = true;
   draftPreviewStatus.textContent = "";
   draftPreviewText.textContent = "";
+  cvBulletPreviewResult = null;
+  draftSaveAsDraft.hidden = true;
 });
 
 draftGenerateButton.addEventListener("click", () => {
   const achievementId = draftAchievementSelect.value;
   if (!achievementId) {
     draftPreview.hidden = true;
+    cvBulletPreviewResult = null;
+    draftSaveAsDraft.hidden = true;
     draftPreviewStatus.textContent = "Choose an Achievement.";
     return;
   }
@@ -2640,6 +2680,8 @@ draftGenerateButton.addEventListener("click", () => {
 
   const result = generateCvBulletDraft(achievement);
   if (result.status === "unavailable") {
+    cvBulletPreviewResult = null;
+    draftSaveAsDraft.hidden = true;
     draftPreview.hidden = true;
     draftPreviewText.textContent = "";
     draftPreviewStatus.textContent = result.reason === "achievement_not_verified"
@@ -2651,6 +2693,23 @@ draftGenerateButton.addEventListener("click", () => {
   draftPreviewStatus.textContent = `Source Achievement ID: ${result.achievementId}`;
   draftPreviewText.textContent = result.bullet;
   draftPreview.hidden = false;
+  cvBulletPreviewResult = result;
+  draftSaveAsDraft.hidden = false;
+});
+
+draftSaveAsDraft.addEventListener("click", () => {
+  if (!cvBulletPreviewResult) return;
+  const achievement = careerState.getAchievementRecords()
+    .find((record) => record.id === cvBulletPreviewResult.achievementId);
+  if (!achievement) return;
+  draftController.openNew({
+    type: "cv_bullet",
+    title: `CV bullet — ${achievement.title}`,
+    content: cvBulletPreviewResult.bullet,
+    jobId: null,
+    sourceAchievementIds: [achievement.id],
+    invoker: draftSaveAsDraft
+  });
 });
 
 function renderAchievementRecords() {
@@ -3283,6 +3342,7 @@ renderProfile(initialProfile);
 renderEmploymentRecords();
 renderAchievementRecords();
 renderJobRecords();
+draftController.renderDraftList();
 
 function closeMobileMenu(restoreFocus = false) {
   const wasOpen = sidebar.classList.contains("is-open");
@@ -3328,6 +3388,10 @@ function navigateTo(viewName, { focusDestination = false } = {}) {
     return;
   }
 
+  if (viewName !== "drafts") {
+    draftController.closeEditor();
+  }
+
   const menuWasOpen = sidebar.classList.contains("is-open");
   const viewChanged = ![...pageViews].some((page) =>
     !page.hidden && page.dataset.pageView === viewName
@@ -3368,6 +3432,7 @@ function navigateTo(viewName, { focusDestination = false } = {}) {
   if (viewName === "drafts") {
     renderDrafts();
     coverLetterDraft.render();
+    draftController.renderDraftList();
   }
   if (viewName === "cv-review") {
     cvReview.render();

@@ -8,9 +8,10 @@ import { validateJobRecord } from "./job-model.js";
 import { validateRequirementRecord } from "./requirement-model.js";
 import { createSnapshotWriter } from "./snapshot-writer.js";
 import { validateApprovalReceipt } from "./approval-receipt.js";
+import { validateDraftRecord } from "./draft-model.js";
 
 const STORAGE_KEY = "careerpilot.state";
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 const v1SnapshotFields = ["profile", "employmentRecords", "achievementRecords"];
 const v2SnapshotFields = [
   ...v1SnapshotFields,
@@ -29,6 +30,7 @@ const v4SnapshotFields = [
   "certificationRecords",
   "import"
 ];
+const v8SnapshotFields = [...v4SnapshotFields, "drafts"];
 const importContainerFields = ["sessions", "completedBatches", "importReports"];
 const v6ImportContainerFields = [...importContainerFields, "approvalReceipts"];
 
@@ -45,6 +47,9 @@ function snapshotFieldsForVersion(version) {
   if (version === 4 || version === 5 || version === 6 || version === 7) {
     return v4SnapshotFields;
   }
+  if (version === 8) {
+    return v8SnapshotFields;
+  }
   return [];
 }
 
@@ -59,6 +64,7 @@ function emptySnapshot() {
     achievementMappings: [],
     educationRecords: [],
     certificationRecords: [],
+    drafts: [],
     import: {
       sessions: [],
       completedBatches: [],
@@ -927,6 +933,9 @@ function validateV4Containers(snapshot, errors, version) {
   const containerFields = version >= 6 ? v6ImportContainerFields : importContainerFields;
   validateContainerArray(snapshot.educationRecords, "educationRecords", errors);
   validateContainerArray(snapshot.certificationRecords, "certificationRecords", errors);
+  if (version >= 8) {
+    validateContainerArray(snapshot.drafts ?? [], "drafts", errors);
+  }
 
   const importValue = snapshot.import;
   let importIsPlainObject = false;
@@ -1077,7 +1086,7 @@ function migrateV3ToV4(snapshot) {
   };
 }
 
-function validateSnapshot(snapshot, version = 6) {
+function validateSnapshot(snapshot, version = 8) {
   const errors = [];
   const fields = snapshotFieldsForVersion(version);
   let snapshotIsPlainObject = false;
@@ -1149,6 +1158,7 @@ function validateSnapshot(snapshot, version = 6) {
   let achievementMappings = [];
   let educationRecords = [];
   let certificationRecords = [];
+  let drafts = [];
   let importValue;
   try {
     profile = Object.getOwnPropertyDescriptor(snapshot, "profile")?.value;
@@ -1177,6 +1187,9 @@ function validateSnapshot(snapshot, version = 6) {
           "certificationRecords"
         )?.value;
         importValue = Object.getOwnPropertyDescriptor(snapshot, "import")?.value;
+        if (version >= 8) {
+          drafts = Object.getOwnPropertyDescriptor(snapshot, "drafts")?.value ?? [];
+        }
       }
     }
   } catch {
@@ -1242,6 +1255,9 @@ function validateSnapshot(snapshot, version = 6) {
   );
   if (version >= 4) {
     validateV4Containers(snapshot, errors, version);
+  }
+  if (version >= 8) {
+    validateRecordArray(drafts, "drafts", "draft", validateDraftRecord, errors);
   }
   const validJobs = version >= 2
     ? validateRecordArray(jobs, "jobs", "job", validateJobRecord, errors)
@@ -1322,6 +1338,7 @@ function validateSnapshot(snapshot, version = 6) {
         ...(version >= 4 ? {
           educationRecords,
           certificationRecords,
+          ...(version >= 8 ? { drafts } : {}),
           import: importValue
         } : {})
       }
@@ -1646,9 +1663,9 @@ function numericTokenProtectionReason(raw) {
  * Public API:
  * - load(): return `missing`, `loaded`, `protected`, `corrupt`, `unsupported-version`, or
  *   `unavailable`, with a validated snapshot where applicable.
- * - createWriter(options): create the coordinated writer for complete v7 snapshots.
+ * - createWriter(options): create the coordinated writer for complete v8 snapshots.
  *
- * Valid historical snapshots are migrated in memory to version 7.
+ * Valid historical snapshots are migrated in memory to version 8.
  * Loading never writes storage; corrupt or unsupported data disables writes for
  * this adapter instance. Each save rechecks stored data. Historical negative
  * zero and unsafe raw numeric tokens disable writes to prevent lossy replacement.
@@ -1777,7 +1794,7 @@ export function createCareerStorage(storage) {
         };
       }
       if (version !== 1 && version !== 2 && version !== 3 && version !== 4
-        && version !== 5 && version !== 6 && version !== 7) {
+        && version !== 5 && version !== 6 && version !== 7 && version !== 8) {
         writesDisabled = true;
         return { status: "unsupported-version", version, writesDisabled: true };
       }
@@ -1896,15 +1913,21 @@ export function createCareerStorage(storage) {
       }
 
       if (version >= 4) {
-        return {
-          status: "loaded",
-          snapshot: version >= 6 ? v3Validation.snapshot : {
+        const baseSnapshot = version >= 6
+          ? v3Validation.snapshot
+          : {
             ...v3Validation.snapshot,
             import: { ...v3Validation.snapshot.import, approvalReceipts: [] }
-          },
+          };
+        const snapshot = version >= 8
+          ? baseSnapshot
+          : { ...baseSnapshot, drafts: [] };
+        return {
+          status: "loaded",
+          snapshot,
           snapshotRevision: version >= 5 ? envelope.snapshotRevision : 0,
           careerRevision: version >= 5 ? envelope.careerRevision : 0,
-          ...(version < 7 ? { needsMigration: true } : {})
+          ...(version < 8 ? { needsMigration: true } : {})
         };
       }
 
@@ -1942,6 +1965,7 @@ export function createCareerStorage(storage) {
       }
 
       finalValidation.snapshot.import.approvalReceipts = [];
+      finalValidation.snapshot.drafts = [];
       if (historicalNegativeZero) {
         writesDisabled = true;
         return { status: "loaded", snapshot: finalValidation.snapshot, snapshotRevision: 0, careerRevision: 0, writesDisabled: true, needsMigration: true };

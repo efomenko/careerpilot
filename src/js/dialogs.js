@@ -36,6 +36,7 @@ const focusableSelector = [
 
 export function createDialogManager({
   discardDialog,
+  saveUnsavedButton,
   continueEditingButton,
   discardChangesButton,
   fallbackFocus
@@ -50,6 +51,7 @@ export function createDialogManager({
   }
   assertFocusable(continueEditingButton, "continueEditingButton");
   assertFocusable(discardChangesButton, "discardChangesButton");
+  if (saveUnsavedButton) assertFocusable(saveUnsavedButton, "saveUnsavedButton");
   assertFocusable(fallbackFocus, "fallbackFocus");
 
   const discardDialogParent = discardDialog.parentNode;
@@ -248,6 +250,9 @@ export function createDialogManager({
     });
     active.dialog.append(discardDialog);
     discardDialog.hidden = false;
+    if (saveUnsavedButton) {
+      saveUnsavedButton.hidden = typeof active.onSave !== "function";
+    }
     active.confirming = true;
     continueEditingButton.focus();
   }
@@ -294,6 +299,22 @@ export function createDialogManager({
     continueEditing();
   }
 
+  async function handleSaveUnsaved() {
+    if (!active?.confirming || typeof active.onSave !== "function") {
+      return;
+    }
+    try {
+      const saved = await active.onSave();
+      if (saved !== false) {
+        closeActiveDialog();
+        return;
+      }
+      returnToFeatureState();
+    } catch {
+      returnToFeatureState();
+    }
+  }
+
   function handleDiscardChanges() {
     if (active?.confirming) {
       closeActiveDialog({ discard: true });
@@ -302,6 +323,9 @@ export function createDialogManager({
 
   continueEditingButton.addEventListener("click", handleContinueEditing);
   discardChangesButton.addEventListener("click", handleDiscardChanges);
+  saveUnsavedButton?.addEventListener("click", () => {
+    void handleSaveUnsaved();
+  });
 
   return {
     open(dialog, {
@@ -309,7 +333,8 @@ export function createDialogManager({
       initialFocus,
       isDirty,
       onDiscard,
-      onContinueEditing
+      onContinueEditing,
+      onSave
     } = {}) {
       assertDialog(dialog, "dialog");
       assertFocusable(invoker, "invoker");
@@ -326,6 +351,9 @@ export function createDialogManager({
       ) {
         throw new TypeError("onContinueEditing must be a function.");
       }
+      if (onSave !== undefined && typeof onSave !== "function") {
+        throw new TypeError("onSave must be a function.");
+      }
       if (active) {
         throw new Error("A dialog is already active.");
       }
@@ -340,6 +368,7 @@ export function createDialogManager({
         isDirty,
         onDiscard,
         onContinueEditing,
+        onSave,
         confirming: false,
         handleCancel
       };

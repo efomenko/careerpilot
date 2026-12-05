@@ -132,6 +132,9 @@
             Your changes will be lost if you discard them.
           </p>
           <div class="discard-confirmation__actions">
+            <button class="discard-confirmation__save" id="save-unsaved-draft" type="button">
+              Save
+            </button>
             <button class="discard-confirmation__continue" id="continue-editing" type="button">
               Continue editing
             </button>
@@ -1262,6 +1265,37 @@
           </div>
         </dialog>
 
+        <dialog
+          class="draft-delete-dialog"
+          id="draft-delete-dialog"
+          aria-labelledby="draft-delete-title"
+        >
+          <h2 id="draft-delete-title">Delete this draft?</h2>
+          <p id="draft-delete-description">This permanently removes only the selected draft.</p>
+          <div class="profile-form-actions">
+            <button class="achievement-cancel" id="draft-delete-cancel" type="button">Cancel</button>
+            <button class="job-action job-action--delete" id="draft-delete-confirm" type="button">Delete draft</button>
+          </div>
+        </dialog>
+
+        <dialog
+          class="draft-navigation-dialog"
+          id="draft-navigation-dialog"
+          aria-labelledby="draft-navigation-title"
+          aria-describedby="draft-navigation-description"
+        >
+          <h2 id="draft-navigation-title">Unsaved draft changes</h2>
+          <p id="draft-navigation-description">
+            Save, discard, or continue editing before navigating away.
+          </p>
+          <p id="draft-navigation-status" role="status" aria-live="polite"></p>
+          <div class="profile-form-actions">
+            <button class="profile-submit" id="draft-navigation-save" type="button">Save</button>
+            <button class="job-action" id="draft-navigation-discard" type="button">Discard changes</button>
+            <button class="achievement-cancel" id="draft-navigation-continue" type="button">Continue editing</button>
+          </div>
+        </dialog>
+
         <section class="cv-import-view" data-page-view="cv-import" aria-labelledby="cv-import-title" hidden>
           <div class="placeholder-card">
             <p class="eyebrow">YOUR CAREER STORY</p>
@@ -1307,6 +1341,32 @@
           <div class="placeholder-card">
             <p class="eyebrow">YOUR APPLICATION MATERIALS</p>
             <h1 id="drafts-title">Application Drafts</h1>
+            <section
+              class="draft-editor"
+              id="draft-editor-dialog"
+              aria-labelledby="draft-editor-heading"
+              hidden
+            >
+              <h2 id="draft-editor-heading">Draft editor</h2>
+              <p id="draft-editor-source" class="draft-editor-source"></p>
+              <form id="draft-editor-form" novalidate>
+                <div class="profile-field">
+                  <label for="draft-editor-title">Title <span aria-hidden="true">*</span></label>
+                  <input id="draft-editor-title" name="title" required>
+                  <p id="draft-editor-title-error" class="profile-field-error" hidden></p>
+                </div>
+                <div class="profile-field">
+                  <label for="draft-editor-content">Content</label>
+                  <textarea id="draft-editor-content" name="content" rows="12"></textarea>
+                </div>
+                <p id="draft-editor-status" role="status" aria-live="polite"></p>
+                <div class="profile-form-actions">
+                  <button class="profile-submit" id="draft-editor-save" type="submit">Save</button>
+                  <button class="job-action" id="draft-editor-discard" type="button">Discard changes</button>
+                  <button class="job-action job-action--delete" id="draft-editor-delete" type="button" hidden>Delete draft</button>
+                </div>
+              </form>
+            </section>
             <p class="placeholder-description">
               Generate an in-memory CV bullet preview from a verified Achievement.
             </p>
@@ -1319,6 +1379,9 @@
             </p>
             <button class="profile-submit" id="draft-generate-button" type="button">
               Generate preview
+            </button>
+            <button class="job-action" id="draft-save-as-draft" type="button" hidden>
+              Save as draft
             </button>
             <p id="draft-preview-status" role="status" aria-live="polite" aria-atomic="true"></p>
             <div id="draft-preview" hidden>
@@ -1338,11 +1401,26 @@
               <button class="profile-submit" id="cover-letter-generate-button" type="button">
                 Generate cover-letter preview
               </button>
+              <button class="job-action" id="cover-letter-save-as-draft" type="button" hidden>
+                Save as draft
+              </button>
               <p id="cover-letter-preview-status" role="status" aria-live="polite" aria-atomic="true"></p>
               <div id="cover-letter-preview" hidden>
                 <h2>Cover-letter preview</h2>
                 <div id="cover-letter-preview-content"></div>
               </div>
+            </section>
+            <section class="saved-drafts" aria-labelledby="saved-drafts-title">
+              <h2 id="saved-drafts-title">Saved drafts</h2>
+              <p id="saved-drafts-empty">No saved drafts yet.</p>
+              <section>
+                <h3>CV bullets</h3>
+                <div id="saved-cv-bullet-list" class="saved-draft-list"></div>
+              </section>
+              <section>
+                <h3>Cover Letters</h3>
+                <div id="saved-cover-letter-list" class="saved-draft-list"></div>
+              </section>
             </section>
           </div>
         </section>

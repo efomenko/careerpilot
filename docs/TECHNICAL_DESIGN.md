@@ -420,20 +420,32 @@ not targeted by the deletion. Persistence retains mappings unchanged through
 historical migration into the schema-v4 envelope; migration does not tighten
 mapping validation.
 
-### Application draft (conceptual; not finalized by CP-010)
+### Application Draft (CP-032)
 
 ```js
 {
   id: "draft-id",
-  jobId: "job-id",
-  draftType: "cv-bullet",
-  content: "",
-  evidenceIds: [],
-  approvalStatus: "draft",
-  createdAt: "",
-  updatedAt: ""
+  type: "cv_bullet",
+  jobId: null,
+  title: "CV bullet — Achievement title",
+  content: "- Recorded achievement text",
+  sourceAchievementIds: ["achievement-id"],
+  createdAt: "2025-04-20T14:30:00.000Z",
+  updatedAt: "2025-04-20T14:30:00.000Z"
 }
 ```
+
+`type` is `cv_bullet` or `cover_letter`. CV bullet drafts have `jobId: null`
+and exactly one source Achievement ID. Cover-letter drafts have a Job ID and
+the selected verified Achievement IDs. `title` is stored after trimming and
+must be nonblank; `content` is preserved exactly and may be blank.
+
+Drafts are separate snapshot data. Only title and content change during normal
+editing; ID, type, Job association, source IDs, and `createdAt` remain fixed.
+Successful changed saves persist and update `updatedAt`; no-op saves neither
+write nor advance revisions. Deleting a source Job or Achievement leaves the
+Draft and its source IDs intact. Approval and collaboration remain outside
+CP-032.
 
 ### Application record (conceptual; not finalized by CP-010)
 

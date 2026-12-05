@@ -11,6 +11,7 @@ const mutationMethods = new Set([
   "updateAchievementVerificationStatus", "deleteAchievementRecord", "createJob",
   "updateJob", "archiveJob", "reactivateJob", "deleteJob", "createRequirement",
   "updateRequirement", "deleteRequirement", "createAchievementMapping", "deleteAchievementMapping",
+  "createDraft", "addDraftRecord", "updateDraft", "deleteDraft",
   "restoreSnapshot", "createImportSession", "transitionImportSession", "retryImportSession",
   "addImportCandidates", "setImportCategory", "updateImportCandidate", "decideImportCandidate",
   "refreshImportCandidateSuggestions", "dismissImportDuplicateSuggestion"

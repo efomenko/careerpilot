@@ -162,6 +162,7 @@ function emptySnapshot(overrides = {}) {
     achievementMappings: [],
     educationRecords: [],
     certificationRecords: [],
+    drafts: [],
     import: { sessions: [], completedBatches: [], importReports: [], approvalReceipts: [] },
     ...overrides
   };
@@ -180,6 +181,7 @@ function completeSnapshot(overrides = {}) {
     achievementMappings: [],
     educationRecords: [],
     certificationRecords: [],
+    drafts: [],
     import: { sessions: [], completedBatches: [], importReports: [], approvalReceipts: [] },
     ...overrides
   };
@@ -295,7 +297,8 @@ test("v4 missing, null and array provenance loads and survives ordinary updates"
       }
     }
     const { approvalReceipts, ...legacyImport } = snapshot.import;
-    let raw = JSON.stringify({ version: 4, ...snapshot, import: legacyImport });
+    const { drafts, ...historicalSnapshot } = snapshot;
+    let raw = JSON.stringify({ version: 4, ...historicalSnapshot, import: legacyImport });
     const storage = createCareerStorage({
       getItem: () => raw,
       setItem: (key, value) => { raw = value; }

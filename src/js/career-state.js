@@ -22,6 +22,11 @@ import { validateImportCandidateData } from "./import-candidate-validation.js";
 import { findImportDuplicateSuggestions } from "./import-duplicate-suggestions.js";
 import { isUtcTimestamp } from "./model-validation.js";
 import { validateApprovalReceipt } from "./approval-receipt.js";
+import {
+  copyDraftRecord,
+  createDraftRecord,
+  validateDraftRecord
+} from "./draft-model.js";
 
 function copyProfile(profile) {
   return profile ? copyNestedData(profile) : null;
@@ -212,6 +217,7 @@ function prepareSnapshotCopy(snapshot) {
     "achievementMappings",
     "educationRecords",
     "certificationRecords",
+    "drafts",
     "import"
   ];
   const v4Fields = ["educationRecords", "certificationRecords", "import"];
@@ -232,7 +238,7 @@ function prepareSnapshotCopy(snapshot) {
     } catch {
       throw new TypeError(`Snapshot property "${field}" could not be inspected safely.`);
     }
-    if (!descriptor && !requiredFields.includes(field)) {
+    if (!descriptor && (!requiredFields.includes(field) || field === "drafts")) {
       normalizedSnapshot[field] = field === "import"
         ? { sessions: [], completedBatches: [], importReports: [], approvalReceipts: [] }
         : [];
@@ -451,6 +457,39 @@ function validateSnapshotRecords(snapshot, isV4) {
             recordType,
             recordId: record.id
           });
+        }
+      }
+    });
+  }
+
+  if (!Array.isArray(snapshot.drafts)) {
+    errors.push({
+      field: "drafts",
+      message: "Drafts must be an array.",
+      recordType: "draft"
+    });
+  } else {
+    const draftIds = new Set();
+    snapshot.drafts.forEach((record, index) => {
+      const result = validateDraftRecord(record);
+      if (!result.valid) {
+        errors.push(...result.errors.map((error) => ({
+          ...error,
+          field: `drafts[${index}].${error.field}`,
+          recordType: "draft",
+          recordId: record?.id
+        })));
+      }
+      if (record && typeof record.id === "string") {
+        if (draftIds.has(record.id)) {
+          errors.push({
+            field: `drafts[${index}].id`,
+            message: `Duplicate Draft ID "${record.id}".`,
+            recordType: "draft",
+            recordId: record.id
+          });
+        } else {
+          draftIds.add(record.id);
         }
       }
     });
@@ -704,6 +743,7 @@ export function createCareerState({ onMutation, onMutationError } = {}) {
   let achievementMappings = [];
   let educationRecords = [];
   let certificationRecords = [];
+  let drafts = [];
   let importData = { sessions: [], completedBatches: [], importReports: [], approvalReceipts: [] };
   let isFresh = true;
 
@@ -865,6 +905,9 @@ export function createCareerState({ onMutation, onMutationError } = {}) {
       achievementMappings = replacement.achievementMappings;
       educationRecords = replacement.educationRecords;
       certificationRecords = replacement.certificationRecords;
+      drafts = Array.isArray(replacement.drafts)
+        ? replacement.drafts.map(copyDraftRecord)
+        : [];
       importData = replacement.import;
       isFresh = false;
     },
@@ -880,6 +923,7 @@ export function createCareerState({ onMutation, onMutationError } = {}) {
         achievementMappings,
         educationRecords,
         certificationRecords,
+        drafts,
         import: importData
       }).snapshot;
     },
@@ -1293,6 +1337,124 @@ export function createCareerState({ onMutation, onMutationError } = {}) {
       notifyMutation();
     },
 
+    createDraft(draft) {
+      if (!draft || typeof draft !== "object" || Array.isArray(draft)) {
+        throw new TypeError("Draft must be an object.");
+      }
+      const normalized = {
+        ...draft,
+        title: typeof draft.title === "string" ? draft.title.trim() : draft.title,
+        sourceAchievementIds: Array.isArray(draft.sourceAchievementIds)
+          ? [...draft.sourceAchievementIds]
+          : draft.sourceAchievementIds
+      };
+      const result = validateDraftRecord(normalized);
+      if (!result.valid) {
+        const error = new TypeError("Cannot create Draft record: input or metadata is invalid.");
+        error.errors = result.errors;
+        throw error;
+      }
+      if (drafts.some((record) => record.id === normalized.id)) {
+        throw new Error(`A Draft record with ID "${normalized.id}" already exists.`);
+      }
+      if (normalized.type === "cv_bullet") {
+        if (!achievementRecords.some((record) =>
+          record.id === normalized.sourceAchievementIds[0]
+          && record.verificationStatus === "verified"
+        )) {
+          throw new Error("A CV bullet draft must reference an existing verified Achievement.");
+        }
+      }
+      if (normalized.type === "cover_letter") {
+        if (!jobs.some((record) => record.id === normalized.jobId)) {
+          throw new Error(`Job "${normalized.jobId}" does not exist.`);
+        }
+        for (const achievementId of normalized.sourceAchievementIds) {
+          if (!achievementRecords.some((record) =>
+            record.id === achievementId && record.verificationStatus === "verified"
+          )) {
+            throw new Error(`Verified Achievement "${achievementId}" does not exist.`);
+          }
+        }
+      }
+      const saved = copyDraftRecord(normalized);
+      drafts.push(saved);
+      notifyMutation();
+      return copyDraftRecord(saved);
+    },
+
+    addDraftRecord(input, metadata) {
+      const saved = createDraftRecord(input, metadata);
+      if (drafts.some((record) => record.id === saved.id)) {
+        throw new Error(`A Draft record with ID "${saved.id}" already exists.`);
+      }
+      if (saved.type === "cv_bullet") {
+        if (!achievementRecords.some((record) =>
+          record.id === saved.sourceAchievementIds[0]
+          && record.verificationStatus === "verified"
+        )) {
+          throw new Error("A CV bullet draft must reference an existing verified Achievement.");
+        }
+      }
+      if (saved.type === "cover_letter") {
+        if (!jobs.some((record) => record.id === saved.jobId)) {
+          throw new Error(`Job "${saved.jobId}" does not exist.`);
+        }
+        for (const achievementId of saved.sourceAchievementIds) {
+          if (!achievementRecords.some((record) =>
+            record.id === achievementId && record.verificationStatus === "verified"
+          )) {
+            throw new Error(`Verified Achievement "${achievementId}" does not exist.`);
+          }
+        }
+      }
+      drafts.push(copyDraftRecord(saved));
+      notifyMutation();
+      return copyDraftRecord(saved);
+    },
+
+    updateDraft(id, input, updatedAt) {
+      const index = drafts.findIndex((record) => record.id === id);
+      if (index === -1) {
+        throw new Error(`Draft "${id}" does not exist.`);
+      }
+      assertEditableInput(input, ["id", "type", "jobId", "sourceAchievementIds", "createdAt", "updatedAt"], "Draft");
+      const existing = drafts[index];
+      const nextTitle = Object.hasOwn(input, "title")
+        ? (typeof input.title === "string" ? input.title.trim() : input.title)
+        : existing.title;
+      const nextContent = Object.hasOwn(input, "content")
+        ? input.content
+        : existing.content;
+      if (nextTitle === existing.title && nextContent === existing.content) {
+        return copyDraftRecord(existing);
+      }
+      const updated = {
+        ...copyDraftRecord(existing),
+        title: nextTitle,
+        content: nextContent,
+        updatedAt
+      };
+      const result = validateDraftRecord(updated);
+      if (!result.valid) {
+        const error = new TypeError("Cannot update Draft record: input or metadata is invalid.");
+        error.errors = result.errors;
+        throw error;
+      }
+      drafts[index] = copyDraftRecord(updated);
+      notifyMutation();
+      return copyDraftRecord(updated);
+    },
+
+    deleteDraft(id) {
+      const index = drafts.findIndex((record) => record.id === id);
+      if (index === -1) {
+        throw new Error(`Draft "${id}" does not exist.`);
+      }
+      drafts.splice(index, 1);
+      notifyMutation();
+    },
+
     createJob(job) {
       const result = validateJobRecord(job);
       if (!result.valid) {
@@ -1619,6 +1781,10 @@ export function createCareerState({ onMutation, onMutationError } = {}) {
 
     getAchievementRecords() {
       return achievementRecords.map(copyAchievementRecord);
+    },
+
+    getDrafts() {
+      return drafts.map(copyDraftRecord);
     },
 
     getJobs() {

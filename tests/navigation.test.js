@@ -71,7 +71,11 @@ class FakeHistory {
   }
 }
 
-function setup(initialHash = "#dashboard", { isNavigationBlocked } = {}) {
+function setup(initialHash = "#dashboard", {
+  isNavigationBlocked,
+  isDirtyNavigation,
+  onDirtyNavigation
+} = {}) {
   const window = new FakeWindow(initialHash);
   const rendered = [];
   let dialogOpen = false;
@@ -98,7 +102,9 @@ function setup(initialHash = "#dashboard", { isNavigationBlocked } = {}) {
     dialogManager,
     views,
     navigateTo: (viewName, options = {}) => rendered.push({ viewName, options }),
-    isNavigationBlocked
+    isNavigationBlocked,
+    isDirtyNavigation,
+    onDirtyNavigation
   });
   controller.start();
 
@@ -237,6 +243,85 @@ test("Forward closes a clean dialog and focuses the destination", () => {
     viewName: "profile",
     options: { focusDestination: true }
   });
+});
+
+test("dirty sidebar navigation Continue editing leaves hash and view unchanged", () => {
+  const state = setup();
+  state.controller.navigate("profile");
+  state.setDialogCallbacks({
+    continueEditing: () => state.controller.continueEditing(),
+    discard: () => state.controller.discardAndNavigate()
+  });
+  state.openDialog({ isDirty: true });
+
+  state.controller.navigate("employment");
+
+  assert.equal(state.confirming, true);
+  assert.equal(state.window.location.hash, "#profile");
+  assert.equal(state.rendered.at(-1).viewName, "profile");
+  state.continueEditing();
+  assert.equal(state.window.location.hash, "#profile");
+  assert.equal(state.rendered.at(-1).viewName, "profile");
+});
+
+test("dirty sidebar navigation successful Save continues once and updates hash", async () => {
+  const state = setup();
+  state.controller.navigate("profile");
+  state.openDialog({ isDirty: true });
+
+  state.controller.navigate("employment");
+  assert.equal(state.window.location.hash, "#profile");
+
+  state.controller.completePendingNavigation();
+  await Promise.resolve();
+  assert.equal(state.window.location.hash, "#employment");
+  assert.equal(state.rendered.at(-1).viewName, "employment");
+  assert.equal(state.window.history.entries.length, 3);
+});
+
+test("dirty sidebar navigation failed Save keeps editor and URL unchanged", () => {
+  const state = setup();
+  state.controller.navigate("profile");
+  state.openDialog({ isDirty: true });
+
+  state.controller.navigate("employment");
+
+  assert.equal(state.confirming, true);
+  assert.equal(state.window.location.hash, "#profile");
+  assert.equal(state.dialogOpen, true);
+  assert.equal(state.rendered.at(-1).viewName, "profile");
+});
+
+test("dirty sidebar navigation Discard changes updates hash and view once", async () => {
+  const state = setup();
+  state.controller.navigate("profile");
+  state.setDialogCallbacks({
+    continueEditing: () => state.controller.continueEditing(),
+    discard: () => state.controller.discardAndNavigate()
+  });
+  state.openDialog({ isDirty: true });
+
+  state.controller.navigate("employment");
+  state.confirmDiscard();
+  await Promise.resolve();
+  assert.equal(state.window.location.hash, "#employment");
+  assert.equal(state.rendered.at(-1).viewName, "employment");
+  assert.equal(state.window.history.entries.length, 3);
+});
+
+test("dirty in-app dialog navigation offers confirmation before Back continues", () => {
+  const state = setup();
+  state.controller.navigate("profile");
+  state.setDialogCallbacks({
+    continueEditing: () => state.controller.continueEditing(),
+    discard: () => state.controller.discardAndNavigate()
+  });
+  state.openDialog({ isDirty: true });
+  state.window.history.go(-1);
+  assert.equal(state.confirming, true);
+  assert.equal(state.window.location.hash, "#dashboard");
+  state.continueEditing();
+  assert.equal(state.window.location.hash, "#profile");
 });
 
 test("dirty Back waits for explicit discard and Continue editing restores the origin", () => {
